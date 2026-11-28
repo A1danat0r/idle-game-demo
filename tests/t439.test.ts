@@ -69,6 +69,7 @@ const SAVE_KEYS = [
   'progressMs',
   'purchaseCount',
   'regenMs',
+  'rest',
   'rngState',
   'saveFormat',
   'shop',

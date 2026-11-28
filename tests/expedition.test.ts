@@ -41,23 +41,23 @@ const BRIDGE = 'activity.exploration.bridge_approach_survey';
 
 const TABLE: [string, number, string | null, number, number][] = [
   [AGATE, QUARTER, AGATE, 264, 7128],
-  [AGATE, HOUR, AGATE, 1058, 22207.5],
-  [AGATE, EIGHT, AGATE, 8470, 47654.7894],
+  [AGATE, HOUR, AGATE, 1058, 22636.8],
+  [AGATE, EIGHT, AGATE, 8470, 52226.748],
   [STREAM, QUARTER, AGATE, 272, 7072],
-  [STREAM, HOUR, AGATE, 1090, 22100],
-  [STREAM, EIGHT, AGATE, 8727, 47635.4684],
+  [STREAM, HOUR, AGATE, 1090, 22495.2],
+  [STREAM, EIGHT, AGATE, 8727, 52124.514],
   [SLATE, QUARTER, SLATE, 236, 7080],
   [SLATE, HOUR, SLATE, 947, 28410],
-  [SLATE, EIGHT, SLATE, 7578, 70194.63],
+  [SLATE, EIGHT, SLATE, 7578, 93444.42],
   [RUIN, QUARTER, SLATE, 243, 7290],
   [RUIN, HOUR, SLATE, 972, 29160],
-  [RUIN, EIGHT, SLATE, 7783, 70842.99],
+  [RUIN, EIGHT, SLATE, 7783, 93764.424],
   ['activity.exploration.riverbank_branch_agate', QUARTER, AGATE, 428, 10486],
   ['activity.exploration.riverbank_branch_agate', HOUR, AGATE, 1714, 41993],
-  ['activity.exploration.riverbank_branch_agate', EIGHT, AGATE, 13714, 127743.245],
+  ['activity.exploration.riverbank_branch_agate', EIGHT, AGATE, 13714, 132163.4468],
   ['activity.exploration.riverbank_branch_slate', QUARTER, SLATE, 418, 10450],
   ['activity.exploration.riverbank_branch_slate', HOUR, SLATE, 1674, 41850],
-  ['activity.exploration.riverbank_branch_slate', EIGHT, SLATE, 13394, 127638.05],
+  ['activity.exploration.riverbank_branch_slate', EIGHT, SLATE, 13394, 132024.9],
   ['activity.exploration.alum_seep_recovery', QUARTER, 'mat.mineral.alum', 360, 10440],
   ['activity.exploration.alum_seep_recovery', HOUR, 'mat.mineral.alum', 1440, 41760],
   ['activity.exploration.alum_seep_recovery', EIGHT, 'mat.mineral.alum', 11520, 334080],
@@ -208,7 +208,7 @@ describe('exploration expeditions', () => {
     expect(paired.bank[AGATE] ?? 0).toBe(0);
     creditOffline(paired, HOUR);
     expect(paired.bank[AGATE]).toBe(1090);
-    expect((paired.xp.Exploration ?? 0) - (bare.xp.Exploration ?? 0)).toBe(22100);
+    expect((paired.xp.Exploration ?? 0) - (bare.xp.Exploration ?? 0)).toBe(22495.2);
   });
 
   it('credits 8h of pine and finishes an 8h stream in one save write', () => {
@@ -229,7 +229,7 @@ describe('exploration expeditions', () => {
     expect(loaded.state.bank['mat.wood.pine']).toBe(solo.bank['mat.wood.pine']);
     expect(loaded.state.xp.Woodcutting).toBe(solo.xp.Woodcutting);
     expect(loaded.state.bank[AGATE]).toBe(8727);
-    expect(loaded.state.xp.Exploration).toBeCloseTo(47635.4684, 4);
+    expect(loaded.state.xp.Exploration).toBeCloseTo(52124.514, 4);
     expect(loaded.state.expedition).toBeNull();
     expect(loaded.report?.activity).toContain('Woodcutting');
     expect(loaded.report?.expeditionLine).toContain('Stream survey');
@@ -354,7 +354,7 @@ describe('exploration expeditions', () => {
     state.xp.Exploration = XP_TABLE[20];
     creditOffline(state, HOUR);
     expect(state.bank[AGATE]).toBe(1090);
-    expect(state.xp.Exploration).toBe(46106);
+    expect(state.xp.Exploration).toBe(44689);
   });
 
   it('shortens the tick at mastery 20 and still pays mastery from the base tick', () => {
@@ -450,11 +450,11 @@ describe('exploration expeditions', () => {
     const hour = explorer(1);
     hour.mastery[STREAM] = masteryThreshold(30);
     expect(expeditionPreview(hour, STREAM, HOUR)).toMatchObject({ ticks: 1148, mxp: 1148 * 33 });
-    expect(expeditionPreview(hour, STREAM, HOUR).xp).toBeCloseTo(23600.85, 4);
+    expect(expeditionPreview(hour, STREAM, HOUR).xp).toBeCloseTo(24297, 4);
     startExpedition(hour, STREAM, HOUR, 0);
     creditOffline(hour, HOUR);
     expect(hour.bank[AGATE]).toBe(1148);
-    expect(hour.xp.Exploration).toBeCloseTo(23600.85, 4);
+    expect(hour.xp.Exploration).toBeCloseTo(24297, 4);
 
     setExpeditionDoubleRoll(() => false);
     const eight = explorer(1);
@@ -476,7 +476,7 @@ describe('exploration expeditions', () => {
     startExpedition(eight, STREAM, EIGHT, 0);
     creditOffline(eight, EIGHT);
     expect(eight.bank[AGATE]).toBe(9186);
-    expect(eightPreview.xp).toBeCloseTo(47804.6712, 4);
+    expect(eightPreview.xp).toBeCloseTo(52971.828, 4);
     expect(eight.xp.Exploration).toBeCloseTo(eightPreview.xp, 4);
 
     const crossing = explorer(1);
@@ -519,11 +519,11 @@ describe('exploration expeditions', () => {
 
     const hour = explorer(1);
     capTracks(hour);
-    expect(expeditionPreview(hour, STREAM, HOUR).xp).toBeCloseTo(25833.6, 4);
+    expect(expeditionPreview(hour, STREAM, HOUR).xp).toBeCloseTo(26981.76, 4);
     startExpedition(hour, STREAM, HOUR, 0);
     creditOffline(hour, HOUR);
     expect(hour.bank[AGATE]).toBe(1148);
-    expect(hour.xp.Exploration).toBeCloseTo(25833.6, 4);
+    expect(hour.xp.Exploration).toBeCloseTo(26981.76, 4);
 
     setExpeditionDoubleRoll(() => false);
     const eight = explorer(1);
@@ -566,9 +566,9 @@ describe('exploration expeditions', () => {
     const state = explorer(10);
     startExpedition(state, STREAM, HOUR, 0);
     const report = creditOffline(state, HOUR);
-    expect(report.expeditionLine).toBe('Expedition: Stream survey, 1,090 ticks, Weathered agate ×1,090, 15,236 XP — finished');
+    expect(report.expeditionLine).toBe('Expedition: Stream survey, 1,090 ticks, Weathered agate ×1,090, 17,004 XP — finished');
     const html = reportHtml(report);
-    expect(html).toContain('Exploration 10→15');
+    expect(html).toContain('Exploration 10→16');
     expect(html).not.toContain('Woodcutting 1');
   });
 
@@ -889,7 +889,7 @@ describe('bridge approach pays alum', () => {
     const html = reportHtml(report);
     expect(html).toContain('Bridge approach survey 1 → 40');
     const levels = html.slice(html.indexOf('<dt>Levels</dt>'), html.indexOf('<dt>Gained</dt>'));
-    expect(levels).toContain('Woodcutting 1→21');
+    expect(levels).toContain('Woodcutting 1→24');
     expect(levels).not.toContain('Exploration');
     expect(1040 * actionMasteryXp(2.6)).toBeLessThan(masteryThreshold(20));
     expect(1041 * actionMasteryXp(2.6)).toBeGreaterThanOrEqual(masteryThreshold(20));

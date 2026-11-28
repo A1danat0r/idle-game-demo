@@ -384,10 +384,10 @@ describe('farming plots and the land screen', () => {
   it('leaves the official routes on the falloff autoplay figures', () => {
     const route = runReferenceRoute({ seed: 1, expectedLoot: true });
     expect(route.purchases.map((event) => event.skill)).not.toContain('Farming');
-    expect(route.elapsedHours).toBe(39.26);
+    expect(route.elapsedHours).toBe(30.45);
     expect(routeNeed(route)).toBe(41_878);
     const meadow = runReferenceRoute({ seed: 1, expectedLoot: true, meadowGrind: true });
-    expect(meadow.elapsedHours).toBe(39.14);
+    expect(meadow.elapsedHours).toBe(30.45);
     expect(routeNeed(meadow)).toBe(41_878);
   });
 });

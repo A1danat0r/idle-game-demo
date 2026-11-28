@@ -73,7 +73,9 @@ import {
   shopStock,
   skillLevel,
   toolTier,
-  xpFalloff,
+  skillFalloff,
+  restedFor,
+  restedMs,
   type CatchupReport,
   type Save,
 } from './engine';
@@ -205,13 +207,19 @@ function lockBadge(extra = ''): string {
   return `<span class="tag" aria-label="Locked">${lock}${extra}</span>`;
 }
 
-function falloffTag(level: number, actionLevel: number, xp: number): string {
+function falloffTag(skill: SkillId, level: number, actionLevel: number, xp: number): string {
   if (xp + 1e-9 >= XP_CAP) return '';
-  const factor = xpFalloff(level, actionLevel);
+  const factor = skillFalloff(skill, level, actionLevel);
   if (factor === 1) return '';
-  if (factor === 0.5) return '<span class="tag">50% XP</span>';
-  if (factor === 0.1) return '<span class="tag">10% XP</span>';
-  return '<span class="tag">1% XP</span>';
+  return `<span class="tag">${Math.round(factor * 100)}% XP</span>`;
+}
+
+/** Shown on a gathering row that would spend the skill's rest: doubled XP and the time held. */
+function restTag(state: Save, skill: SkillId, id: string): string {
+  if ((state.xp[skill] ?? 0) + 1e-9 >= XP_CAP) return '';
+  if (!restedFor(state, skill, id)) return '';
+  const minutes = Math.max(1, Math.ceil(restedMs(state, skill) / 60000));
+  return `<span class="tag on">Rested 2× XP · ${minutes}m</span>`;
 }
 
 function fmtAmount(value: number): string {
@@ -722,7 +730,7 @@ function routeRow(state: Save, view: View, route: ReturnType<typeof explorationR
   const outputId = route.outputs[0]?.id;
   const iconName = (outputId && ITEMS[outputId]?.icon) || 'gem';
   const haulLine = lockedRow ? '' : `<small>Haul ${esc(haul)}</small>`;
-  return `<div class="row node ${reached && !route.locked ? '' : 'dim'} ${selected ? 'picked' : ''}" data-route="${route.id}"><div class="ico wood">${icon(iconName, 34)}</div><div class="grow"><b>${esc(expeditionRouteName(route.id))}</b><small class="${reached ? 'ok' : ''}">Level ${route.level}</small>${falloffTag(level, route.level, state.xp.Exploration ?? 0)}${masteryLine(state.mastery[route.id] ?? 0)}<small>${esc(packs)}</small>${haulLine}${note ? `<small>${esc(note)}</small>` : ''}<div class="chips">${chips}</div></div><div class="price">${right}</div></div>`;
+  return `<div class="row node ${reached && !route.locked ? '' : 'dim'} ${selected ? 'picked' : ''}" data-route="${route.id}"><div class="ico wood">${icon(iconName, 34)}</div><div class="grow"><b>${esc(expeditionRouteName(route.id))}</b><small class="${reached ? 'ok' : ''}">Level ${route.level}</small>${falloffTag('Exploration', level, route.level, state.xp.Exploration ?? 0)}${masteryLine(state.mastery[route.id] ?? 0)}<small>${esc(packs)}</small>${haulLine}${note ? `<small>${esc(note)}</small>` : ''}<div class="chips">${chips}</div></div><div class="price">${right}</div></div>`;
 }
 
 /** Whole seconds, rounded up, so a running plot never shows 0s while time remains. */
@@ -915,7 +923,10 @@ function habitatCards(state: Save): string {
       : skillLevel(state, 'Foraging') >= gate
         ? 'Buy a node below to open'
         : `Foraging ${gate}`;
-    const tag = pace ? falloffTag(skillLevel(state, 'Foraging'), pace.level, state.xp.Foraging ?? 0) : '';
+    const tag = pace
+      ? falloffTag('Foraging', skillLevel(state, 'Foraging'), pace.level, state.xp.Foraging ?? 0) +
+        restTag(state, 'Foraging', habitat.id)
+      : '';
     const entries = habitat.entries
       .map((entry) => {
         const node = NODE_BY_ID[entry.nodeId];
@@ -961,7 +972,7 @@ function nodeRow(state: Save, node: (typeof NODES)[number]): string {
   const click = usable ? `data-node="${node.id}"` : '';
   const xp = fmtAmount(node.xp * actionXpMultiplier(state.mastery, node.id, node.skill));
   const sell = fmtAmount((ITEMS[node.id]?.sell ?? 0) * sellMultiplier(state.mastery, node.id));
-  return `<div class="row node ${reached ? '' : 'dim'}" ${click}><div class="ico wood">${icon(ITEMS[node.id].icon, 34)}</div><div class="grow"><b>${esc(itemName(node.id))}</b><small class="${reached ? 'ok' : ''}">Level ${node.level}</small>${falloffTag(level, node.level, state.xp[node.skill] ?? 0)}${masteryLine(state.mastery[node.id] ?? 0)}<small>${timeLabel(state, node.id)} · ${xp} XP · sells ${sell}</small></div>${right}</div>`;
+  return `<div class="row node ${reached ? '' : 'dim'}" ${click}><div class="ico wood">${icon(ITEMS[node.id].icon, 34)}</div><div class="grow"><b>${esc(itemName(node.id))}</b><small class="${reached ? 'ok' : ''}">Level ${node.level}</small>${falloffTag(node.skill, level, node.level, state.xp[node.skill] ?? 0)}${usable ? restTag(state, node.skill, node.id) : ''}${masteryLine(state.mastery[node.id] ?? 0)}<small>${timeLabel(state, node.id)} · ${xp} XP · sells ${sell}</small></div>${right}</div>`;
 }
 
 function recipeRow(state: Save, recipe: (typeof RECIPES)[number]): string {
@@ -1007,7 +1018,7 @@ function recipeRow(state: Save, recipe: (typeof RECIPES)[number]): string {
   const detail = later
     ? `Coming later${heal ? ` · heals ${heal}` : ''}`
     : `${timeLabel(state, recipe.id)} · ${xp} XP · sells ${sell}${heal ? ` · heals ${heal}` : ''}${refundText}${need ? ` · ${esc(need)}` : ''}`;
-  const xpTag = later || !falloffApplies(recipe.skill, 'recipe') ? '' : falloffTag(level, recipe.level, state.xp[recipe.skill] ?? 0);
+  const xpTag = later || !falloffApplies(recipe.skill, 'recipe') ? '' : falloffTag(recipe.skill, level, recipe.level, state.xp[recipe.skill] ?? 0);
   return `<div class="row node ${reached && !later ? '' : 'dim'}"><div class="ico wood">${icon(iconName, 34)}</div><div class="grow"><b>${esc(title)}</b><small>Level ${recipe.level}${recipe.tool ? ' · tool' : ''}${standing ? (placed ? ' · Placed' : ' · In store') : recipe.oneTime && !known ? ' · build' : ''}${stats ? ` · ${esc(stats)}` : ''}</small>${xpTag}${later ? '' : masteryLine(state.mastery[recipe.id] ?? 0)}<small>${esc(inputs)} → ${output ? output.qty : 'structure'}</small><small>${detail}</small></div>${right}</div>`;
 }
 

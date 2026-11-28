@@ -228,6 +228,8 @@ export interface Save {
   markRanks: Record<string, number>;
   /** Wall-clock time of the last write. Missing on saves from before this field. */
   savedAt?: number;
+  /** Rested XP for gathering skills. Missing loads as empty. */
+  rest?: RestState;
 }
 
 /** Visual notes for the open tab. Offline catch-up does not collect these. */
@@ -247,6 +249,8 @@ export interface SimOptions {
   expectedLoot?: boolean;
   /** Filled only for a short visible-tab step. Never used by offline catch-up. */
   notes?: FloatNote[];
+  /** A visible-tab step. Rested XP is spent only here. */
+  online?: boolean;
 }
 
 export interface Sink {
@@ -355,6 +359,7 @@ export function newGame(now: number, seed = 0x1d1e_5eed): Save {
     land: {},
     glimmer: {},
     markRanks: {},
+    rest: emptyRest(),
   };
   return state;
 }
@@ -506,16 +511,136 @@ const PRODUCE_FALLOFF: ReadonlySet<SkillId> = new Set([
   'Enchanting',
 ]);
 
+/** Full XP while the action is this many levels or fewer below the best unlocked action. */
+export const FALLOFF_GRACE_LEVELS = 4;
+/** XP lost for each level past the grace. */
+export const FALLOFF_PER_LEVEL = 0.08;
+/** The multiplier never drops below this. */
+export const FALLOFF_FLOOR = 0.05;
+
 /**
- * Skill-XP multiplier from d = current whole level minus the action level.
- * 1, then 0.5, 0.1, and 0.01. Never zero.
+ * Skill-XP multiplier from gap = best unlocked action level minus this action's level.
+ * Full XP up to a gap of 4, then 8% less per level, never below 5%.
+ * Use bestActionLevel() for the first argument so the best action never falls off.
  */
-export function xpFalloff(level: number, actionLevel: number): number {
-  const d = level - actionLevel;
-  if (d <= 9) return 1;
-  if (d <= 14) return 0.5;
-  if (d <= 19) return 0.1;
-  return 0.01;
+export function xpFalloff(bestLevel: number, actionLevel: number): number {
+  const over = bestLevel - actionLevel - FALLOFF_GRACE_LEVELS;
+  if (over <= 0) return 1;
+  return Math.max(FALLOFF_FLOOR, Math.round((1 - FALLOFF_PER_LEVEL * over) * 100) / 100);
+}
+
+const FORAGE_NODE_IDS: ReadonlySet<string> = new Set(HABITATS.flatMap((h) => h.entries.map((e) => e.nodeId)));
+const ACTION_LEVELS: Partial<Record<SkillId, number[]>> = {};
+function actionLevelsFor(skill: SkillId): number[] {
+  const cached = ACTION_LEVELS[skill];
+  if (cached) return cached;
+  let levels: number[];
+  if (skill === 'Exploration') {
+    levels = explorationRoutes().filter((r) => !r.locked).map((r) => r.level);
+  } else if (skill === 'Foraging') {
+    levels = NODES.filter((n) => n.skill === 'Foraging' && FORAGE_NODE_IDS.has(n.id)).map((n) => n.level);
+  } else if (GATHER_FALLOFF.has(skill)) {
+    levels = NODES.filter((n) => n.skill === skill).map((n) => n.level);
+  } else {
+    levels = RECIPES.filter((r) => r.skill === skill && !r.oneTime && !r.locked && !r.comingLater).map((r) => r.level);
+  }
+  ACTION_LEVELS[skill] = levels;
+  return levels;
+}
+
+/**
+ * Highest repeatable node, habitat entry, route, or recipe level that `level` allows in this skill.
+ * Level reached is enough: an unbought node still counts, so skipping a purchase does not avoid falloff.
+ */
+export function bestActionLevel(skill: SkillId, level: number): number {
+  let best = 0;
+  for (const l of actionLevelsFor(skill)) if (l <= level && l > best) best = l;
+  return best;
+}
+
+/** Falloff for an action at `actionLevel` with the skill at whole level `level`. */
+export function skillFalloff(skill: SkillId, level: number, actionLevel: number): number {
+  return xpFalloff(Math.max(actionLevel, bestActionLevel(skill, level)), actionLevel);
+}
+
+/** Gathering skills that build rest. Exploration runs as expeditions and has none. */
+export const RESTED_SKILLS: readonly SkillId[] = ['Woodcutting', 'Fishing', 'Mining', 'Foraging'];
+/** Most rest a skill can hold: one hour of doubled XP. */
+export const REST_CAP_MS = 60 * 60 * 1000;
+/** Rest builds at this fraction of time away from the skill, so 8 hours away fills the cap. */
+export const REST_BUILD_RATE = 1 / 8;
+
+export interface RestState {
+  /** Milliseconds of doubled XP held per gathering skill. */
+  pool: Partial<Record<SkillId, number>>;
+  /** Node or habitat worked most recently in each skill. */
+  last: Partial<Record<SkillId, string>>;
+  /** The node or habitat now spending rest, or null. Set when an action starts on a node other than `last`. */
+  eligible: string | null;
+}
+
+export function emptyRest(): RestState {
+  return { pool: {}, last: {}, eligible: null };
+}
+
+function restOf(state: Save): RestState {
+  if (!state.rest) state.rest = emptyRest();
+  return state.rest;
+}
+
+/** Gathering skill and track id of the running activity, or null. */
+function restTrack(activity: Activity | null): { skill: SkillId; id: string } | null {
+  if (activity?.kind === 'gather') {
+    const node = NODE_BY_ID[activity.nodeId];
+    return node && RESTED_SKILLS.includes(node.skill) ? { skill: node.skill, id: node.id } : null;
+  }
+  if (activity?.kind === 'forage') return { skill: 'Foraging', id: activity.habitatId };
+  return null;
+}
+
+/** Remember the node just started. It spends rest only if it differs from the last one worked in that skill. */
+function noteRestStart(state: Save): void {
+  const track = restTrack(state.activity);
+  if (!track) return;
+  const rest = restOf(state);
+  rest.eligible = rest.last[track.skill] !== track.id ? track.id : null;
+  rest.last[track.skill] = track.id;
+}
+
+/** Add rest for `ms` of wall time to every gathering skill that is not being worked. */
+function buildRest(state: Save, ms: number): void {
+  if (!(ms > 0)) return;
+  const rest = restOf(state);
+  const worked = state.paused ? null : restTrack(state.activity)?.skill;
+  for (const skill of RESTED_SKILLS) {
+    if (skill === worked || !state.owned.includes(skill)) continue;
+    rest.pool[skill] = Math.min(REST_CAP_MS, (rest.pool[skill] ?? 0) + ms * REST_BUILD_RATE);
+  }
+}
+
+/** Rest held by a skill, in milliseconds. */
+export function restedMs(state: Save, skill: SkillId): number {
+  return state.rest?.pool[skill] ?? 0;
+}
+
+/** True when starting or running this node or habitat would spend the skill's rest. */
+export function restedFor(state: Save, skill: SkillId, id: string): boolean {
+  if (restedMs(state, skill) <= 0) return false;
+  const rest = state.rest;
+  const running = restTrack(state.activity);
+  if (running && running.id === id) return rest?.eligible === id;
+  return rest?.last[skill] !== id;
+}
+
+/** Online only: 2 when this action spends rest, then the pool loses the action's duration. */
+function spendRest(state: Save, skill: SkillId, id: string, durationMs: number, opts: SimOptions): number {
+  if (!opts.online) return 1;
+  const rest = state.rest;
+  if (!rest || rest.eligible !== id) return 1;
+  const held = rest.pool[skill] ?? 0;
+  if (held <= 0) return 1;
+  rest.pool[skill] = Math.max(0, held - durationMs);
+  return 2;
 }
 
 /** Gathering nodes use the node level. Production uses the recipe level. Farming and combat do not. */
@@ -683,6 +808,7 @@ export function startGather(state: Save, nodeId: string): boolean {
   if (same) return true;
   beginActivity(state);
   state.activity = { kind: 'gather', nodeId };
+  noteRestStart(state);
   return true;
 }
 
@@ -695,6 +821,7 @@ export function startForage(state: Save, habitatId: string): boolean {
   if (same) return true;
   beginActivity(state);
   state.activity = { kind: 'forage', habitatId };
+  noteRestStart(state);
   return true;
 }
 
@@ -1195,7 +1322,10 @@ function completeForageTick(state: Save, habitatId: string, sink: Sink | undefin
   const gained = addXp(
     state,
     'Foraging',
-    pace.xp * actionXpMultiplier(state.mastery, track, 'Foraging') * xpFalloff(levelBefore, pace.level),
+    pace.xp *
+      actionXpMultiplier(state.mastery, track, 'Foraging') *
+      skillFalloff('Foraging', levelBefore, pace.level) *
+      spendRest(state, 'Foraging', habitatId, habitatSeconds(state, habitatId) * 1000, opts),
   );
   opts.notes?.push({ kind: 'action', skill: 'Foraging', xp: gained, itemId, qty });
   // Rank 0 draws nothing, so a fresh save keeps today's seeded stream.
@@ -1227,7 +1357,10 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     const gained = addXp(
       state,
       node.skill,
-      node.xp * actionXpMultiplier(state.mastery, node.id, node.skill) * xpFalloff(levelBefore, node.level),
+      node.xp *
+        actionXpMultiplier(state.mastery, node.id, node.skill) *
+        skillFalloff(node.skill, levelBefore, node.level) *
+        spendRest(state, node.skill, node.id, actionDurationMs(state, node.id), opts),
     );
     opts.notes?.push({ kind: 'action', skill: node.skill, xp: gained, itemId: node.id, qty });
     pushLevelToast(opts.notes, node.skill, levelBefore, skillLevel(state, node.skill));
@@ -1267,7 +1400,7 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     const levelBefore = skillLevel(state, skill);
     const actionLevel = recipe?.level ?? retired?.level;
     const falloff =
-      actionLevel != null && falloffApplies(skill, 'recipe') ? xpFalloff(levelBefore, actionLevel) : 1;
+      actionLevel != null && falloffApplies(skill, 'recipe') ? skillFalloff(skill, levelBefore, actionLevel) : 1;
     const gained = rebuilding
       ? 0
       : addXp(state, skill, active.xp * actionXpMultiplier(state.mastery, active.id, skill) * xpFactor * falloff);
@@ -1828,7 +1961,7 @@ function expeditionTickXp(
   skillXp: number,
   routeLevel: number,
 ): number {
-  return baseXp * actionXpMultiplier(mastery, routeId, 'Exploration') * xpFalloff(levelForXp(skillXp), routeLevel);
+  return baseXp * actionXpMultiplier(mastery, routeId, 'Exploration') * skillFalloff('Exploration', levelForXp(skillXp), routeLevel);
 }
 
 /** How much of `amount` the live add-XP path would keep, and the XP total after it. */
@@ -2038,7 +2171,8 @@ export function advanceOpenTab(
   if (gap < 0 || gap >= silentGapMs) return creditOffline(state, now);
   if (gap > 0) {
     stopLegacyExploration(state);
-    simulate(state, gap, undefined, notes ? { notes } : undefined);
+    buildRest(state, gap);
+    simulate(state, gap, undefined, notes ? { notes, online: true } : { online: true });
     growPlots(state, gap, undefined, undefined, notes);
     advanceExpedition(state, gap, undefined, notes);
     noteTime(state, gap);
@@ -2101,6 +2235,7 @@ export function creditOffline(state: Save, now: number): CatchupReport {
     stopped: null,
   };
   const plotHarvests: string[] = [];
+  buildRest(state, away);
   simulate(state, credited, sink);
   growPlots(state, credited, sink, plotHarvests);
   report.plotHarvests = plotHarvests;
@@ -2369,11 +2504,32 @@ export function deserialize(raw: string): Save | null {
   if (!glimmer || !markRanks) return null;
   loaded.glimmer = glimmer;
   loaded.markRanks = markRanks;
+  loaded.rest = readRest(parsed.rest);
   if (typeof parsed.combatStyle === 'string' && (COMBAT_STYLES as readonly string[]).includes(parsed.combatStyle)) {
     const style = parsed.combatStyle as CombatStyle;
     if (loaded.owned.includes(style)) loaded.combatStyle = style;
   }
   return loaded;
+}
+
+/** A malformed rest block loads as empty rather than rejecting the save. */
+function readRest(value: unknown): RestState {
+  const rest = emptyRest();
+  if (!isRecord(value)) return rest;
+  if (isRecord(value.pool)) {
+    for (const skill of RESTED_SKILLS) {
+      const ms = value.pool[skill];
+      if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) rest.pool[skill] = Math.min(REST_CAP_MS, ms);
+    }
+  }
+  if (isRecord(value.last)) {
+    for (const skill of RESTED_SKILLS) {
+      const id = value.last[skill];
+      if (typeof id === 'string' && id.length > 0) rest.last[skill] = id;
+    }
+  }
+  if (typeof value.eligible === 'string' && value.eligible.length > 0) rest.eligible = value.eligible;
+  return rest;
 }
 
 function readCountMap(value: unknown): Record<string, number> | null {

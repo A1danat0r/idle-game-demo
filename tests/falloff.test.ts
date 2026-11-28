@@ -90,10 +90,10 @@ function chop(state: Save, nodeId: string): number {
   return step.ms;
 }
 
-describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
+describe('T1–T8 gradual XP falloff and the demo 8h offline cap', () => {
   afterEach(() => setExpeditionDoubleRoll(null));
 
-  it('T1 scales pine and cooking XP by d, and leaves farming and combat alone', () => {
+  it('T1 scales pine and cooking XP by the gap to the best unlocked action, and leaves farming and combat alone', () => {
     const pineXp = (level: number) => {
       const state = newGame(0);
       setSkillLevel(state, 'Woodcutting', level);
@@ -101,22 +101,30 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
       chop(state, PINE);
       return (state.xp.Woodcutting ?? 0) - before;
     };
-    for (const level of [1, 10]) expect(pineXp(level), `pine ${level}`).toBeCloseTo(42, 4);
-    for (const level of [11, 15]) expect(pineXp(level), `pine ${level}`).toBeCloseTo(21, 4);
-    for (const level of [16, 20]) expect(pineXp(level), `pine ${level}`).toBeCloseTo(4.2, 4);
-    for (const level of [21, 39]) expect(pineXp(level), `pine ${level}`).toBeCloseTo(0.42, 4);
+    // Woodcutting nodes sit at 1, 10, 20, 30 and 40. The gap counts from the best one the level allows.
+    for (const level of [1, 9]) expect(pineXp(level), `pine ${level}`).toBeCloseTo(42, 4);
+    for (const level of [10, 19]) expect(pineXp(level), `pine ${level}`).toBeCloseTo(25.2, 4);
+    for (const level of [20, 39]) expect(pineXp(level), `pine ${level}`).toBeCloseTo(2.1, 4);
     expect(pineXp(40), 'pine 40 is already at the cap').toBe(0);
+    const oakXp = (level: number) => {
+      const state = newGame(0);
+      setSkillLevel(state, 'Woodcutting', level);
+      state.nodes.push(OAK);
+      const before = state.xp.Woodcutting ?? 0;
+      chop(state, OAK);
+      return (state.xp.Woodcutting ?? 0) - before;
+    };
+    expect(oakXp(29), 'oak is the best node until 30').toBeCloseTo(77, 4);
+    expect(oakXp(30), 'oak sits 10 below the level-30 nodes').toBeCloseTo(77 * 0.52, 4);
 
     const tagFor = (level: number) => row(mainHtml(wood(level), view('Woodcutting'), 0), 'Pine logs');
-    for (const level of [1, 10]) {
+    for (const level of [1, 9]) {
       expect(tagFor(level)).toContain('42 XP');
       expect(tagFor(level)).not.toContain('% XP');
     }
-    for (const level of [11, 15]) expect(tagFor(level)).toContain('<span class="tag">50% XP</span>');
-    for (const level of [16, 20]) expect(tagFor(level)).toContain('<span class="tag">10% XP</span>');
-    expect(tagFor(21)).toContain('<span class="tag">1% XP</span>');
+    for (const level of [10, 19]) expect(tagFor(level)).toContain('<span class="tag">60% XP</span>');
+    for (const level of [20, 39]) expect(tagFor(level)).toContain('<span class="tag">5% XP</span>');
     expect(tagFor(21)).toContain('42 XP');
-    expect(tagFor(21)).not.toContain('0.42');
     expect(tagFor(40)).toContain('42 XP');
     expect(tagFor(40)).not.toContain('% XP');
 
@@ -130,14 +138,12 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
       return (state.xp.Cooking ?? 0) - before;
     };
     expect(cookXp(1)).toBeCloseTo(37, 4);
-    expect(cookXp(10)).toBeCloseTo(37, 4);
-    expect(cookXp(11)).toBeCloseTo(18.5, 4);
-    expect(cookXp(15)).toBeCloseTo(18.5, 4);
-    expect(cookXp(16)).toBeCloseTo(3.7, 4);
-    expect(cookXp(20)).toBeCloseTo(3.7, 4);
-    expect(cookXp(21)).toBeCloseTo(0.37, 4);
+    expect(cookXp(5)).toBeCloseTo(37, 4);
+    expect(cookXp(10)).toBeCloseTo(37 * 0.6, 4);
+    expect(cookXp(15)).toBeCloseTo(37 * 0.2, 4);
+    expect(cookXp(20)).toBeCloseTo(37 * 0.05, 4);
     const cookRow = row(mainHtml(cook(11), view('Cooking'), 0), 'Charcoal');
-    expect(cookRow).toContain('<span class="tag">50% XP</span>');
+    expect(cookRow).toContain('<span class="tag">60% XP</span>');
     expect(cookRow).toContain('37 XP');
 
     const tail = newGame(0);
@@ -145,7 +151,7 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
     const before = tail.xp.Woodcutting ?? 0;
     expect(startGather(tail, PINE)).toBe(true);
     stepCompletion(tail);
-    expect((tail.xp.Woodcutting ?? 0) - before).toBeCloseTo(0.42, 4);
+    expect((tail.xp.Woodcutting ?? 0) - before).toBeCloseTo(2.1, 4);
     expect(tail.bank[PINE]).toBe(1);
     expect(tail.mastery[PINE]).toBe(actionMasteryXp(2.6));
 
@@ -170,7 +176,14 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
 
     expect(falloffApplies('Farming', 'recipe')).toBe(false);
     expect(falloffApplies('Cooking', 'recipe')).toBe(true);
-    expect(xpFalloff(21, 1)).toBe(0.01);
+    expect(xpFalloff(5, 1)).toBe(1);
+    expect(xpFalloff(6, 1)).toBe(0.92);
+    expect(xpFalloff(9, 1)).toBe(0.68);
+    expect(xpFalloff(11, 1)).toBe(0.52);
+    expect(xpFalloff(14, 1)).toBe(0.28);
+    expect(xpFalloff(16, 1)).toBe(0.12);
+    expect(xpFalloff(17, 1)).toBe(0.05);
+    expect(xpFalloff(40, 1)).toBe(0.05);
   });
 
   it('T2 sits on pine with no tool and no mastery', () => {
@@ -185,15 +198,15 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
     expect(actions).toBe(11_076);
     expect(ms).toBeCloseTo(28_797_600, 1);
     expect(8 * HOUR - ms).toBeCloseTo(2_400, 1);
-    expect(overnight.xp.Woodcutting).toBeCloseTo(49_892.22, 4);
-    expect(skillLevel(overnight, 'Woodcutting')).toBe(21);
+    expect(overnight.xp.Woodcutting).toBeCloseTo(63_403.2, 4);
+    expect(skillLevel(overnight, 'Woodcutting')).toBe(24);
 
     const to21 = newGame(0);
     startGather(to21, PINE);
     let elapsed = 0;
     while (actionDurationMs(to21, PINE) <= 14_079_000 - elapsed + 1e-6) elapsed += chop(to21, PINE);
     expect(elapsed).toBeCloseTo(14_079_000, 1);
-    expect(to21.xp.Woodcutting).toBeCloseTo(47_514.6, 4);
+    expect(to21.xp.Woodcutting).toBeCloseTo(51_515.1, 4);
     expect(skillLevel(to21, 'Woodcutting')).toBe(21);
   });
 
@@ -224,26 +237,26 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
     setExpeditionDoubleRoll(() => false);
     const bare = streamXp(8 * HOUR);
     expect(bare.ticks).toBe(8_727);
-    expect(bare.xp).toBeCloseTo(47_457.8, 4);
-    expect(levelForXp(bare.xp)).toBe(20);
-    expect(XP_TABLE[21] - bare.xp).toBeCloseTo(53.2, 4);
+    expect(bare.xp).toBeCloseTo(39_119.6, 4);
+    expect(levelForXp(bare.xp)).toBe(18);
+    expect(XP_TABLE[21] - bare.xp).toBeCloseTo(8391.4, 4);
 
     const state = explorer(1);
     const preview = expeditionPreview(state, STREAM, EIGHT);
     expect(preview.ticks).toBe(8_727);
-    // The verify sit is 47,457.8 with no mastery skill-XP bonus. The live haul
+    // The verify sit is 39,119.6 with no mastery skill-XP bonus. The live haul
     // still applies the mastery 30 and maxed-track bonuses once those ticks land.
-    expect(preview.xp).toBeCloseTo(47_635.4684, 4);
-    expect(preview.xp).not.toBeCloseTo(47_457.8, 4);
+    expect(preview.xp).toBeCloseTo(52_124.514, 4);
+    expect(preview.xp).not.toBeCloseTo(39_119.6, 4);
     expect(preview.xp).not.toBe(226_902);
-    expect(levelForXp(preview.xp)).toBe(21);
+    expect(levelForXp(preview.xp)).toBe(22);
     expect(startExpedition(state, STREAM, EIGHT, 0)).toBe(true);
     creditOffline(state, EIGHT);
     expect(state.xp.Exploration).toBeCloseTo(preview.xp, 4);
-    expect(skillLevel(state, 'Exploration')).toBe(21);
+    expect(skillLevel(state, 'Exploration')).toBe(22);
     expect(state.bank[AGATE]).toBe(8_727);
     const html = mainHtml(explorer(1), view('Exploration', EIGHT), 0);
-    expect(row(html, 'Stream survey')).toContain('47,635.4684 XP');
+    expect(row(html, 'Stream survey')).toContain('52,124.514 XP');
     expect(row(html, 'Stream survey')).not.toContain('% XP');
   });
 
@@ -265,7 +278,7 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
     expect(one.ticks).toBe(1);
     expect(one.xp).toBe(111);
     expect(xpFalloff(40, 40)).toBe(1);
-    expect(xpFalloff(40, 1)).toBe(0.01);
+    expect(xpFalloff(40, 1)).toBe(0.05);
     const atCap = explorer(40);
     expect(expeditionPreview(atCap, BRIDGE, EIGHT).xp).toBe(0);
     const fittingRow = row(mainHtml(explorer(30), view('Exploration', EIGHT), 0), 'Fitting appraisal');
@@ -357,7 +370,7 @@ describe('T1–T8 stepped XP falloff and the demo 8h offline cap', () => {
     expect(loaded!.saveFormat).toBe(4);
     expect(loaded!.xp.Woodcutting).toBe((XP_TABLE[21] ?? 0) + 0.25);
     chop(loaded!, PINE);
-    expect(loaded!.xp.Woodcutting).toBeCloseTo((XP_TABLE[21] ?? 0) + 0.25 + 0.42, 4);
+    expect(loaded!.xp.Woodcutting).toBeCloseTo((XP_TABLE[21] ?? 0) + 0.25 + 2.1, 4);
   });
 });
 

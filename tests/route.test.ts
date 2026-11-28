@@ -33,14 +33,14 @@ describe('reference route', () => {
     expect(second.skill).toBe('Cooking');
     expect(second.atHours).toBe(0.74);
     expect(third.skill).toBe('Mining');
-    expect(third.atHours).toBe(1.24);
+    expect(third.atHours).toBe(1.26);
     const needed = routeNeed(result);
     expect(needed).toBe(41_878);
-    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(39.257123);
-    expect(result.elapsedHours).toBe(39.26);
-    expect(Math.round(result.earned)).toBe(93_484);
-    expect(Math.round(result.earned) - needed).toBe(51_606);
-    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.522573);
+    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.452316);
+    expect(result.elapsedHours).toBe(30.45);
+    expect(Math.round(result.earned)).toBe(75_514);
+    expect(Math.round(result.earned) - needed).toBe(33_636);
+    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.313882);
     expect(result.purchases.map((event) => event.skill)).toEqual([
       'Cooking',
       'Mining',
@@ -53,8 +53,8 @@ describe('reference route', () => {
     expect(result.state.equipped.weapon).toBe('gear.melee.iron_spear');
     expect(result.state.equipped.body).toBeNull();
     expect(result.state.equipped.shield).toBeNull();
-    expect(result.levels.Woodcutting).toBe(22);
-    expect(result.levels.Mining).toBe(33);
+    expect(result.levels.Woodcutting).toBe(24);
+    expect(result.levels.Mining).toBe(32);
     expect(result.levels.Fishing).toBe(30);
     expect(result.levels.Cooking).toBe(30);
     expect(result.levels.Attack).toBe(30);
@@ -80,17 +80,17 @@ describe('reference route', () => {
     const result = runReferenceRoute({ seed: 1, expectedLoot: true, meadowGrind: true });
     console.log(formatRouteResult(result));
     expect(result.purchases[0]?.atHours).toBe(0.74);
-    expect(result.purchases[1]?.atHours).toBe(1.24);
+    expect(result.purchases[1]?.atHours).toBe(1.26);
     const needed = routeNeed(result);
     expect(needed).toBe(41_878);
-    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(39.138366);
-    expect(result.elapsedHours).toBe(39.14);
-    expect(Math.round(result.earned)).toBe(92_002);
-    expect(Math.round(result.earned) - needed).toBe(50_124);
-    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(1.424667);
-    expect(result.kills).toBe(2555);
+    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.445805);
+    expect(result.elapsedHours).toBe(30.45);
+    expect(Math.round(result.earned)).toBe(75_350);
+    expect(Math.round(result.earned) - needed).toBe(33_472);
+    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.528333);
+    expect(result.kills).toBe(2559);
     expect(result.levels.Hitpoints).toBe(23);
-    expect(result.levels.Woodcutting).toBe(22);
+    expect(result.levels.Woodcutting).toBe(24);
   });
 
   it('finishes seed 5, including a pause during the ladder climb', () => {

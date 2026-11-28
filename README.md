@@ -4,6 +4,12 @@ A phone idle game in the Melvor style. Installable web app, TypeScript and Vite,
 
 Equipment has three slots: weapon, body, and shield. Weapons add Accuracy and Power. Bronze and iron body armour and the bronze shield add Guard. Crafted gear stays in the bank until you equip it. The Forest fox is level 8. Combat health and damage are on a ×10 scale, and each landed hit varies by 5%.
 
+## XP falloff and rest
+
+Gathering, production, and expedition XP falls off by the gap between the action's level and the best repeatable action the skill level allows. A gap of 4 or less gives full XP. Each level past that loses 8%, down to a 5% floor. The best action never falls off. Farming and combat have no falloff.
+
+Woodcutting, Fishing, Mining, and Foraging build rest while they are not being worked: one eighth of the time away, up to one hour per skill. While the tab is open, an action on a node or habitat other than the last one worked in that skill gives double XP and spends its own duration from that skill's rest. Offline catch-up never spends rest.
+
 ## Run
 
 ```bash

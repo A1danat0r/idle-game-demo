@@ -50,9 +50,9 @@ describe('enchanting marks', () => {
     startProduce(hour, GROVE);
     creditOffline(hour, 60 * 60 * 1000);
     // 1,440 and 18,720 are the rate before mastery 20's speed perk. The perk starts during the hour.
-    // Falloff cuts the hour from 18,954 to 17,407. Glimmer is unchanged.
+    // Falloff cuts the hour from 18,954 to 16,863.6. Glimmer is unchanged.
     expect(hour.glimmer.grove).toBe(1458);
-    expect(hour.xp.Enchanting).toBe(17407);
+    expect(hour.xp.Enchanting).toBe(16863.6);
   });
 
   it('prices every rank and totals 17,313 glimmer', () => {
@@ -181,7 +181,7 @@ describe('enchanting marks', () => {
     high.bank['mat.binding.flax'] = 1;
     const before = high.xp.Enchanting ?? 0;
     creditOffline(high, high.lastCredited + 10_000);
-    expect((high.xp.Enchanting ?? 0) - before).toBeCloseTo(0.14, 4);
+    expect((high.xp.Enchanting ?? 0) - before).toBeCloseTo(0.7, 4);
     expect(loaded!.activity).toBeNull();
 
     const view: View = {

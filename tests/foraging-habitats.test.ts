@@ -315,7 +315,7 @@ describe('foraging habitats', () => {
     const hourReport = creditOffline(hour, HOUR);
     expect(hourReport.backwards).toBe(false);
     expect(hourReport.actions).toBe(1302);
-    expect(hourReport.xpGained.Foraging).toBe(30_631.5);
+    expect(hourReport.xpGained.Foraging).toBe(29_926.8);
     expect(forageItems(hour)).toBe(1302);
 
     const backwards = forager();
