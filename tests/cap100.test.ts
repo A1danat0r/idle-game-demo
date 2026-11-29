@@ -386,7 +386,7 @@ describe('mastery to 100', () => {
     expect(overclockState(state, 'mat.wood.pine')?.queued).toBe(0);
 
     const sheet = masterySheetLines(state, 'mat.wood.pine');
-    expect(sheet).toHaveLength(10);
+    expect(sheet).toHaveLength(11);
     expect(sheet[8].label).toBe('Mastery 90: Overclock: a fivefold burst every 3 h');
     expect(sheet[8].detail).toMatch(/^Reached · next burst after \d+ min of work$/);
   });

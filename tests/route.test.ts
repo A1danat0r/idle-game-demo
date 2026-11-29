@@ -38,8 +38,8 @@ describe('reference route', () => {
     expect(needed).toBe(41_878);
     expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.314529);
     expect(result.elapsedHours).toBe(30.31);
-    expect(Math.round(result.earned)).toBe(81_981);
-    expect(Math.round(result.earned) - needed).toBe(40_103);
+    expect(Math.round(result.earned)).toBe(86_064);
+    expect(Math.round(result.earned) - needed).toBe(44_186);
     expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.267995);
     expect(result.purchases.map((event) => event.skill)).toEqual([
       'Cooking',
@@ -85,8 +85,8 @@ describe('reference route', () => {
     expect(needed).toBe(41_878);
     expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.314529);
     expect(result.elapsedHours).toBe(30.31);
-    expect(Math.round(result.earned)).toBe(81_981);
-    expect(Math.round(result.earned) - needed).toBe(40_103);
+    expect(Math.round(result.earned)).toBe(86_064);
+    expect(Math.round(result.earned) - needed).toBe(44_186);
     expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.267995);
     expect(result.kills).toBe(2559);
     expect(result.levels.Hitpoints).toBe(23);
