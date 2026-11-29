@@ -6,6 +6,7 @@ import {
   SHOP_WINDOW_MS,
   XP_TABLE,
   levelForXp,
+  setLevelCapForTests,
 } from '../src/content';
 import {
   EXPEDITION_MS,
@@ -34,6 +35,9 @@ import {
 } from '../src/engine';
 import { actionMasteryXp } from '../src/mastery';
 import { mainHtml, reportHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
 
 const PINE = 'mat.wood.pine';
 const MAPLE = 'mat.wood.maple';
@@ -195,19 +199,19 @@ describe('T1–T8 gradual XP falloff and the demo 8h offline cap', () => {
       ms += chop(overnight, PINE);
       actions += 1;
     }
-    expect(actions).toBe(11_076);
-    expect(ms).toBeCloseTo(28_797_600, 1);
-    expect(8 * HOUR - ms).toBeCloseTo(2_400, 1);
-    expect(overnight.xp.Woodcutting).toBeCloseTo(63_403.2, 4);
+    expect(actions).toBe(12_121);
+    expect(ms).toBeCloseTo(28_797_938, 1);
+    expect(8 * HOUR - ms).toBeCloseTo(2_062, 1);
+    expect(overnight.xp.Woodcutting).toBeCloseTo(65_597.7, 4);
     expect(skillLevel(overnight, 'Woodcutting')).toBe(24);
 
     const to21 = newGame(0);
     startGather(to21, PINE);
     let elapsed = 0;
     while (actionDurationMs(to21, PINE) <= 14_079_000 - elapsed + 1e-6) elapsed += chop(to21, PINE);
-    expect(elapsed).toBeCloseTo(14_079_000, 1);
-    expect(to21.xp.Woodcutting).toBeCloseTo(51_515.1, 4);
-    expect(skillLevel(to21, 'Woodcutting')).toBe(21);
+    expect(elapsed).toBeCloseTo(14_076_686, 1);
+    expect(to21.xp.Woodcutting).toBeCloseTo(52_531.5, 4);
+    expect(skillLevel(to21, 'Woodcutting')).toBe(22);
   });
 
   it('T3 moves pine to maple to oak to bark at 10 / 20 / 30', () => {
@@ -228,7 +232,7 @@ describe('T1–T8 gradual XP falloff and the demo 8h offline cap', () => {
       }
     }
     expect(actions).toBe(3_056);
-    expect(ms).toBeCloseTo(10_286_100, 1);
+    expect(ms).toBeCloseTo(9_321_598, 1);
     expect(state.xp.Woodcutting).toBe(220_234);
     expect(skillLevel(state, 'Woodcutting')).toBe(40);
   });
@@ -343,16 +347,16 @@ describe('T1–T8 gradual XP falloff and the demo 8h offline cap', () => {
     const state = newGame(0);
     startGather(state, PINE);
     const report = creditOffline(state, 8 * HOUR);
-    expect(report.actions).toBe(11_605);
+    expect(report.actions).toBe(12_858);
     expect(report.creditedMs).toBe(8 * HOUR);
-    expect(state.progressMs).toBeCloseTo(320, 1);
+    expect(state.progressMs).toBeCloseTo(1237.8, 1);
     expect(1041 * actionMasteryXp(2.6)).toBeGreaterThanOrEqual(27_064);
     expect(1040 * actionMasteryXp(2.6)).toBeLessThan(27_064);
 
     const day = newGame(0);
     startGather(day, PINE);
     simulate(day, 24 * HOUR);
-    expect(day.stats.actions).toBe(34_924);
+    expect(day.stats.actions).toBe(40_596);
     expect(FULL_GAME_OFFLINE_CAP_MS).toBe(24 * HOUR);
   });
 

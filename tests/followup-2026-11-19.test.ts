@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import { XP_TABLE } from '../src/content';
+import { XP_TABLE, setLevelCapForTests } from '../src/content';
 import {
   SAVE_KEY,
   advanceOpenTab,
@@ -27,6 +27,9 @@ import {
 } from '../src/engine';
 import { masteryLevel } from '../src/mastery';
 import { combatScreenFor, combatStyleChoice, mainHtml, plotCountdown, reportHtml, shellHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
 
 const FLAX = 'recipe.mat.fibre.flax';
 const SEED = 'mat.seed.flax';

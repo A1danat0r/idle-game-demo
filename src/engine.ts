@@ -11,7 +11,6 @@ import {
   HITPOINTS_XP_PER_KILL,
   ITEMS,
   KILL_PAUSE_MS,
-  LEVEL_CAP,
   NODE_BY_ID,
   NODES,
   HABITATS,
@@ -37,7 +36,8 @@ import {
   STYLE_XP_PER_KILL,
   TOOL_TIER,
   TOOL_TIME_FACTOR,
-  XP_CAP,
+  levelCapFor,
+  xpCapFor,
   XP_TABLE,
   emptyEquipped,
   equippedGear,
@@ -75,7 +75,14 @@ import {
   levelUpLines,
   masteryLevel,
   masteryPerks,
+  doubleChance,
+  ignoresFalloff,
+  OVERCLOCK_ACTIONS,
+  OVERCLOCK_CHARGE_MS,
+  OVERCLOCK_FACTOR,
+  OVERCLOCK_LEVEL,
   sellMultiplier,
+  masteryTrackForItem,
   trackName,
 } from './mastery';
 import { REGEN_BEFORE_ATTACK_ON_TIE } from './provisional';
@@ -101,6 +108,20 @@ import {
   rankCost,
   retiredSeal,
 } from './marks';
+
+import {
+  FUEL_IDS,
+  PEARL_ID,
+  SEAM_EVERY,
+  fuelKeepChance,
+  makersMark,
+  momentumFactor,
+  pearlChance,
+  pearlQty,
+  portionChance,
+  potentChance,
+  seamSize,
+} from './traits';
 
 export const SAVE_FORMAT = 4;
 /** Format 1 has empty mastery. Format 2 has mastery and no kill ladder. Format 3 stores kills and no buildings. */
@@ -230,6 +251,12 @@ export interface Save {
   savedAt?: number;
   /** Rested XP for gathering skills. Missing loads as empty. */
   rest?: RestState;
+  /** Woodcutting Momentum: chops completed in a row on one tree. Cleared when the activity changes or stops. */
+  flow?: { id: string; n: number } | null;
+  /** Overclock per mastery-90 track: charge in ms of base action time, and burst actions still queued. */
+  overclock?: Record<string, { ms: number; left: number }>;
+  /** Mining Seams: swings on each rock since its last seam, 0–9. Kept when the rock is left. */
+  seams?: Record<string, number>;
 }
 
 /** Visual notes for the open tab. Offline catch-up does not collect these. */
@@ -418,7 +445,9 @@ export function actionSeconds(state: Save, id: string): number {
     const factor = TOOL_TIME_FACTOR ** (tier + buildingSteps(state, node.skill));
     const speed = 1 - masteryPerks(masteryLevel(state.mastery[id] ?? 0)).speed;
     const grove = isGatheringSkill(node.skill) ? 1 - 0.01 * markRank(state, 'grove.time') : 1;
-    return node.seconds * factor * speed * grove;
+    const momentum =
+      node.skill === 'Woodcutting' ? momentumFactor(skillLevel(state, 'Woodcutting'), momentumStreak(state, id)) : 1;
+    return node.seconds * factor * speed * grove * momentum;
   }
   const retired = retiredSeal(id);
   if (retired) {
@@ -430,6 +459,23 @@ export function actionSeconds(state: Save, id: string): number {
   const speed = 1 - masteryPerks(masteryLevel(state.mastery[id] ?? 0)).speed;
   const hearth = hearthAppliesToRecipe(recipe) ? 1 - 0.01 * markRank(state, 'hearth.time') : 1;
   return recipe.seconds * TOOL_TIME_FACTOR ** buildingSteps(state, recipe.skill) * speed * hearth;
+}
+
+/** Chops in a row on this tree. Zero for any other node. */
+export function momentumStreak(state: Save, nodeId: string): number {
+  return state.flow?.id === nodeId ? state.flow.n : 0;
+}
+
+/** Swings on this rock toward its next seam. */
+export function seamProgress(state: Save, nodeId: string): number {
+  return state.seams?.[nodeId] ?? 0;
+}
+
+/** Mastery sell perk, times Maker's mark when the item is made by a Crafting recipe. */
+export function sellFactor(state: Save, itemId: string): number {
+  const track = masteryTrackForItem(itemId);
+  const crafted = track != null && RECIPE_BY_ID[track]?.skill === 'Crafting';
+  return sellMultiplier(state.mastery, itemId) * (crafted ? 1 + makersMark(skillLevel(state, 'Crafting')) : 1);
 }
 
 export function markedGear(state: Save): { acc: number; pow: number; grd: number } {
@@ -476,11 +522,49 @@ export function withoutOutputDoubles<T>(body: () => T): T {
   }
 }
 
-/** Lv 40 mastery: 5% chance to double items. XP and mastery XP stay single. */
-function doubledOutput(state: Save, actionId: string): boolean {
-  if (masteryLevel(state.mastery[actionId] ?? 0) < 40) return false;
-  if (suppressDouble) return false;
-  return nextUnit(state) < 0.05;
+/**
+ * Overclock for one action worth `workMs` of base time. Adds the charge, queues a burst when it fills,
+ * and returns how many burst actions this call may use (at most `want`).
+ */
+function overclockDraw(state: Save, trackId: string, workMs: number, want: number): number {
+  if (masteryLevel(state.mastery[trackId] ?? 0) < OVERCLOCK_LEVEL) return 0;
+  if (!state.overclock) state.overclock = {};
+  const cell = state.overclock[trackId] ?? { ms: 0, left: 0 };
+  cell.ms += workMs;
+  while (cell.ms >= OVERCLOCK_CHARGE_MS) {
+    cell.ms -= OVERCLOCK_CHARGE_MS;
+    cell.left += OVERCLOCK_ACTIONS;
+  }
+  const used = Math.min(want, cell.left);
+  cell.left -= used;
+  state.overclock[trackId] = cell;
+  return used;
+}
+
+/** Charge and queued burst actions of a track, for display. Null below mastery 90. */
+export function overclockState(state: Save, trackId: string): { leftMs: number; queued: number } | null {
+  if (masteryLevel(state.mastery[trackId] ?? 0) < OVERCLOCK_LEVEL) return null;
+  const cell = state.overclock?.[trackId];
+  return { leftMs: OVERCLOCK_CHARGE_MS - (cell?.ms ?? 0), queued: cell?.left ?? 0 };
+}
+
+/**
+ * Item multiplier from mastery for one action of `baseSeconds`.
+ * From 90 an Overclock burst pays five times. Otherwise a double: 5% from 40, 10% from 80.
+ * A burst action draws nothing, and a track below 80 rolls exactly as it did. XP and mastery XP stay single.
+ */
+function outputFactor(state: Save, actionId: string, baseSeconds: number): number {
+  const level = masteryLevel(state.mastery[actionId] ?? 0);
+  const chance = doubleChance(level);
+  if (chance <= 0 || suppressDouble) return 1;
+  if (overclockDraw(state, actionId, baseSeconds * 1000, 1) > 0) return OVERCLOCK_FACTOR;
+  return nextUnit(state) < chance ? 2 : 1;
+}
+
+/** Skill falloff, unless this track's mastery is 100. */
+function trackFalloff(state: Save, trackId: string, skill: SkillId, level: number, actionLevel: number): number {
+  if (ignoresFalloff(masteryLevel(state.mastery[trackId] ?? 0))) return 1;
+  return skillFalloff(skill, level, actionLevel);
 }
 
 /** Test seam for an expedition's Lv 40 roll. Null uses the live 5% roll. */
@@ -659,8 +743,9 @@ function roundXp(value: number): number {
 
 export function addXp(state: Save, skill: SkillId, amount: number): number {
   const cur = state.xp[skill] ?? 0;
-  if (cur >= XP_CAP - 1e-9) return 0;
-  const next = Math.min(XP_CAP, roundXp(cur + amount));
+  const cap = xpCapFor(skill);
+  if (cur >= cap - 1e-9) return 0;
+  const next = Math.min(cap, roundXp(cur + amount));
   state.xp[skill] = next;
   return roundXp(next - cur);
 }
@@ -800,6 +885,8 @@ export function activityLabel(state: Save): string {
 }
 
 function beginActivity(state: Save): void {
+  // Absent rather than null, so a save that never chopped has no extra key.
+  delete state.flow;
   state.progressMs = 0;
   state.paused = false;
   state.combat = null;
@@ -1056,7 +1143,7 @@ export function sell(state: Save, itemId: string, qty: number): boolean {
   if (!takeItem(state, itemId, qty)) return false;
   const gathered = isGatheringSkill(NODE_BY_ID[itemId]?.skill ?? '');
   const groveSell = gathered ? 1 + 0.01 * markRank(state, 'grove.sell') : 1;
-  const price = def.sell * sellMultiplier(state.mastery, itemId) * groveSell * qty;
+  const price = def.sell * sellFactor(state, itemId) * groveSell * qty;
   state.coins = roundXp(state.coins + price);
   state.stats.coinsFromSales = roundXp(state.stats.coinsFromSales + price);
   noteEarned(state, price);
@@ -1321,7 +1408,7 @@ function completeForageTick(state: Save, habitatId: string, sink: Sink | undefin
   }
   const itemId = rollWeighted(state, table);
   const track = habitatMasteryId(habitatId);
-  const qty = doubledOutput(state, track) ? 2 : 1;
+  const qty = outputFactor(state, track, pace.seconds);
   giveItem(state, itemId, qty, sink);
   const levelBefore = skillLevel(state, 'Foraging');
   const gained = addXp(
@@ -1329,7 +1416,7 @@ function completeForageTick(state: Save, habitatId: string, sink: Sink | undefin
     'Foraging',
     pace.xp *
       actionXpMultiplier(state.mastery, track, 'Foraging') *
-      skillFalloff('Foraging', levelBefore, pace.level) *
+      trackFalloff(state, track, 'Foraging', levelBefore, pace.level) *
       spendRest(state, 'Foraging', habitatId, habitatSeconds(state, habitatId) * 1000, opts),
   );
   opts.notes?.push({ kind: 'action', skill: 'Foraging', xp: gained, itemId, qty });
@@ -1356,18 +1443,41 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
   }
   if (activity.kind === 'gather') {
     const node = NODE_BY_ID[activity.nodeId];
-    const qty = doubledOutput(state, node.id) ? 2 : 1;
-    giveItem(state, node.id, qty, sink);
     const levelBefore = skillLevel(state, node.skill);
+    const durationMs = actionDurationMs(state, node.id);
+    let qty = outputFactor(state, node.id, node.seconds);
+    const burst = qty === OVERCLOCK_FACTOR;
+    let seamXp = 1;
+    if (node.skill === 'Mining' && seamSize(levelBefore) > 0) {
+      if (!state.seams) state.seams = {};
+      const swings = (state.seams[node.id] ?? 0) + 1;
+      if (swings >= SEAM_EVERY) {
+        delete state.seams[node.id];
+        qty += seamSize(levelBefore);
+        seamXp = 2;
+      } else {
+        state.seams[node.id] = swings;
+      }
+    }
+    giveItem(state, node.id, qty, sink);
     const gained = addXp(
       state,
       node.skill,
       node.xp *
         actionXpMultiplier(state.mastery, node.id, node.skill) *
-        skillFalloff(node.skill, levelBefore, node.level) *
-        spendRest(state, node.skill, node.id, actionDurationMs(state, node.id), opts),
+        trackFalloff(state, node.id, node.skill, levelBefore, node.level) *
+        seamXp *
+        spendRest(state, node.skill, node.id, durationMs, opts),
     );
     opts.notes?.push({ kind: 'action', skill: node.skill, xp: gained, itemId: node.id, qty });
+    if (node.skill === 'Woodcutting') state.flow = { id: node.id, n: momentumStreak(state, node.id) + 1 };
+    // Below Fishing 10 the chance is zero and nothing is drawn, so early seeded runs are unchanged.
+    const pearl = node.skill === 'Fishing' ? pearlChance(levelBefore) : 0;
+    if (pearl > 0 && (burst || nextUnit(state) < pearl)) {
+      const pearls = pearlQty(node.level);
+      giveItem(state, PEARL_ID, pearls, sink);
+      opts.notes?.push({ kind: 'action', skill: 'Fishing', xp: 0, itemId: PEARL_ID, qty: pearls });
+    }
     pushLevelToast(opts.notes, node.skill, levelBefore, skillLevel(state, node.skill));
     grantActionMastery(state, node.id, node.skill, node.seconds, opts);
     state.stats.actions += 1;
@@ -1390,11 +1500,23 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
       hearthAppliesToRecipe(recipe) &&
       markRank(state, 'hearth.free') > 0 &&
       nextUnit(state) < markRank(state, 'hearth.free') / 100;
+    const doubled = outputFactor(state, active.id, active.seconds);
+    // Skill signatures. Each draws only once its skill is 10+, so early seeded runs are unchanged.
+    const traitLevel = recipe ? skillLevel(state, recipe.skill) : 0;
+    const coals = recipe?.skill === 'Smithing' && active.inputs.some((input) => FUEL_IDS.has(input.id)) ? fuelKeepChance(traitLevel) : 0;
+    const keepFuel = !keepInputs && coals > 0 && nextUnit(state) < coals;
+    const portion = recipe?.skill === 'Cooking' ? portionChance(traitLevel, recipe.level) : 0;
+    const extra = portion > 0 && nextUnit(state) < portion ? 1 : 0;
+    const potent = recipe?.skill === 'Alchemy' ? potentChance(traitLevel) : 0;
+    const batch = doubled * (potent > 0 && nextUnit(state) < potent ? 2 : 1);
     if (!keepInputs) {
-      for (const input of active.inputs) takeItem(state, input.id, input.qty, sink);
+      for (const input of active.inputs) {
+        if (keepFuel && FUEL_IDS.has(input.id)) continue;
+        takeItem(state, input.id, input.qty, sink);
+      }
     }
-    const doubled = doubledOutput(state, active.id);
-    for (const made of active.outputs) giveItem(state, made.id, made.qty * (doubled ? 2 : 1), sink);
+    const madeQty = (qty: number) => qty * batch + extra;
+    for (const made of active.outputs) giveItem(state, made.id, madeQty(made.qty), sink);
     const rebuilding = !!recipe?.oneTime && structureKnown(state, recipe.id);
     if (recipe?.oneTime) {
       state.buildingsEver[recipe.id] = true;
@@ -1405,7 +1527,7 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     const levelBefore = skillLevel(state, skill);
     const actionLevel = recipe?.level ?? retired?.level;
     const falloff =
-      actionLevel != null && falloffApplies(skill, 'recipe') ? skillFalloff(skill, levelBefore, actionLevel) : 1;
+      actionLevel != null && falloffApplies(skill, 'recipe') ? trackFalloff(state, active.id, skill, levelBefore, actionLevel) : 1;
     const gained = rebuilding
       ? 0
       : addXp(state, skill, active.xp * actionXpMultiplier(state.mastery, active.id, skill) * xpFactor * falloff);
@@ -1418,7 +1540,7 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     }
     const made = active.outputs[0];
     if (made && recipe) {
-      opts.notes?.push({ kind: 'action', skill: recipe.skill, xp: gained, itemId: made.id, qty: made.qty * (doubled ? 2 : 1) });
+      opts.notes?.push({ kind: 'action', skill: recipe.skill, xp: gained, itemId: made.id, qty: madeQty(made.qty) });
     }
     state.stats.actions += 1;
     if (sink) sink.actions += 1;
@@ -1759,9 +1881,15 @@ function harvestPlot(
     addXp(state, 'Farming', recipe.xp * actionXpMultiplier(state.mastery, recipe.id, 'Farming'));
     grantActionMastery(state, recipe.id, 'Farming', recipe.seconds, {});
   } else {
-    const doubled = doubledOutput(state, recipe.id);
+    const doubled = suppressDouble || doubleChance(masteryLevel(state.mastery[recipe.id] ?? 0)) <= 0
+      ? 1
+      : nextUnit(state) < doubleChance(masteryLevel(state.mastery[recipe.id] ?? 0)) ? 2 : 1;
+    // A harvest is 450 actions' worth of work. Any queued Overclock actions add four more of themselves each.
+    const burst = suppressDouble ? 0 : overclockDraw(state, recipe.id, recipe.seconds * HARVEST_FACTOR * 1000, HARVEST_FACTOR);
     for (const made of recipe.outputs) {
-      const qty = Math.round(harvestProduce(made.qty, plot.compost) * (1 + 0.01 * markRank(state, 'road.yield'))) * (doubled ? 2 : 1);
+      const qty =
+        Math.round(harvestProduce(made.qty, plot.compost) * (1 + 0.01 * markRank(state, 'road.yield'))) * doubled +
+        burst * (OVERCLOCK_FACTOR - 1) * made.qty;
       giveItem(state, made.id, qty, sink);
       qtyTotal += qty;
       itemId = made.id;
@@ -1971,8 +2099,9 @@ function expeditionTickXp(
 
 /** How much of `amount` the live add-XP path would keep, and the XP total after it. */
 function creditSkillXp(current: number, amount: number): { next: number; gained: number } {
-  if (current >= XP_CAP - 1e-9) return { next: current, gained: 0 };
-  const next = Math.min(XP_CAP, roundXp(current + amount));
+  const cap = xpCapFor('Exploration');
+  if (current >= cap - 1e-9) return { next: current, gained: 0 };
+  const next = Math.min(cap, roundXp(current + amount));
   return { next, gained: roundXp(next - current) };
 }
 
@@ -2510,6 +2639,22 @@ export function deserialize(raw: string): Save | null {
   loaded.glimmer = glimmer;
   loaded.markRanks = markRanks;
   loaded.rest = readRest(parsed.rest);
+  const flow = parsed.flow;
+  if (isRecord(flow) && typeof flow.id === 'string' && Number.isInteger(flow.n) && (flow.n as number) >= 0) {
+    loaded.flow = { id: flow.id, n: flow.n as number };
+  }
+  if (isRecord(parsed.overclock)) {
+    const cells: Record<string, { ms: number; left: number }> = {};
+    for (const [id, cell] of Object.entries(parsed.overclock)) {
+      if (!isRecord(cell)) continue;
+      const ms = typeof cell.ms === 'number' && Number.isFinite(cell.ms) ? Math.max(0, cell.ms) : 0;
+      const left = Number.isInteger(cell.left) ? Math.max(0, cell.left as number) : 0;
+      cells[id] = { ms: Math.min(ms, OVERCLOCK_CHARGE_MS), left };
+    }
+    if (Object.keys(cells).length > 0) loaded.overclock = cells;
+  }
+  const seams = readCountMap(parsed.seams);
+  if (seams && Object.keys(seams).length > 0) loaded.seams = seams;
   if (typeof parsed.combatStyle === 'string' && (COMBAT_STYLES as readonly string[]).includes(parsed.combatStyle)) {
     const style = parsed.combatStyle as CombatStyle;
     if (loaded.owned.includes(style)) loaded.combatStyle = style;
@@ -2868,12 +3013,12 @@ export function tabLockDecision(
 }
 
 export function xpForLevel(level: number): number {
-  return XP_TABLE[Math.max(1, Math.min(LEVEL_CAP, level))];
+  return XP_TABLE[Math.max(1, Math.min(XP_TABLE.length - 1, level))];
 }
 
 export function setSkillLevel(state: Save, skill: SkillId, level: number): void {
   if (!state.owned.includes(skill)) state.owned.push(skill);
-  state.xp[skill] = xpForLevel(level);
+  state.xp[skill] = xpForLevel(Math.min(level, levelCapFor(skill)));
   if (skill === 'Hitpoints') state.hp = Math.min(state.hp, maxHp(state));
   if (skill === 'Farming') ensureFarmPlots(state);
 }

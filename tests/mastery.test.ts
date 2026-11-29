@@ -36,10 +36,12 @@ describe('check 19 mastery', () => {
     expect(masteryLevel(6_072)).toBe(10);
     expect(masteryLevel(63_049)).toBe(30);
     expect(masteryLevel(63_050)).toBe(30);
-    expect(masteryLevel(114_027)).toBe(MASTERY_CAP);
-    expect(masteryLevel(114_028)).toBe(MASTERY_CAP);
-    expect(NODES).toHaveLength(50);
-    expect(RECIPES.filter((recipe) => (recipe.skill === 'Cooking' || recipe.skill === 'Smithing') && !recipe.comingLater)).toHaveLength(68);
+    expect(masteryLevel(114_027)).toBe(40);
+    expect(masteryLevel(114_028)).toBe(40);
+    expect(masteryLevel(720_000)).toBe(99);
+    expect(masteryLevel(10_000_000)).toBe(MASTERY_CAP);
+    expect(NODES.filter((node) => node.level <= 40)).toHaveLength(50);
+    expect(RECIPES.filter((recipe) => (recipe.skill === 'Cooking' || recipe.skill === 'Smithing') && !recipe.comingLater && recipe.level <= 40)).toHaveLength(68);
     const outputs = new Map<string, string>();
     for (const recipe of RECIPES) {
       if (recipe.skill !== 'Cooking' && recipe.skill !== 'Smithing') continue;

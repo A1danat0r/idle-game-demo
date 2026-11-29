@@ -10,24 +10,33 @@ import {
   habitatByMasteryId,
   habitatMasteryId,
   itemName,
+  levelCapFor,
   teaserOpen,
   woodlandOpen,
   type SkillId,
 } from './content';
 import type { Save } from './engine';
-import { habitatPace, skillLevel } from './engine';
-import { actionMasteryXp, masteryLevel, masteryThreshold } from './mastery';
+import { habitatPace, overclockState, skillLevel } from './engine';
+import {
+  ENEMY_MASTERY_XP,
+  MASTERY_CAP,
+  PERK_LABEL,
+  PERK_LEVELS,
+  actionMasteryXp,
+  enemyLootBonus,
+  masteryLevel,
+  masteryThreshold,
+} from './mastery';
 import { HARVEST_FACTOR, PLOT_GATES, isPlotCrop } from './plots';
 
-const PERK_LEVELS = [10, 20, 30, 40] as const;
-const ENEMY_PERK_KILLS = [60, 266, 619, 1118] as const;
+/** Kills that reach each tenth mastery level, at 102 MXP a kill. The first four are 60, 266, 619 and 1,118. */
+const ENEMY_PERK_KILLS: readonly number[] = PERK_LEVELS.map((level) => Math.ceil(masteryThreshold(level) / ENEMY_MASTERY_XP));
 
-const PERK_LABEL: Record<(typeof PERK_LEVELS)[number], string> = {
-  10: '+5% sell',
-  20: '−5% action time',
-  30: '+5% XP',
-  40: '5% double output',
-};
+function enemyPerkLabel(level: number): string {
+  const bonus = enemyLootBonus(level);
+  const earlier = enemyLootBonus(level - 10);
+  return bonus > earlier ? ` · +${Math.round(bonus * 100)}% loot coins` : '';
+}
 
 export interface UnlockItem {
   id: string;
@@ -221,14 +230,14 @@ function skillHalf(state: Save, skill: SkillId): string {
   const now = skillLevel(state, skill);
   if (skill === 'Foraging') {
     const next = nextForagingLevel(now);
-    if (next == null) return `${skill} 40 (max)`;
+    if (next == null) return `${skill} ${levelCapFor(skill)} (max)`;
     const names = joinNames(foragingNextLabels(next));
     const xpLeft = Math.max(0, (XP_TABLE[next] ?? 0) - (state.xp[skill] ?? 0));
     return `${names} at ${skill} ${next} (${fmt(xpLeft)} XP)`;
   }
   const groups = unlockGroups(state, skill);
   const next = groups.find((group) => group.level > now);
-  if (!next) return `${skill} 40 (max)`;
+  if (!next) return `${skill} ${levelCapFor(skill)} (max)`;
   const names = joinNames(next.items.map((item) => item.title));
   const xpLeft = Math.max(0, (XP_TABLE[next.level] ?? 0) - (state.xp[skill] ?? 0));
   return `${names} at ${skill} ${next.level} (${fmt(xpLeft)} XP)`;
@@ -240,7 +249,7 @@ function masteryHalf(state: Save, id: string, skill: SkillId, seconds: number, u
   const name = masteryLabel(id);
   const next = PERK_LEVELS.find((perk) => level < perk);
   if (!next) {
-    return `${name} mastery 40 (maxed): 5% double output · +3% ${skill} XP (cap +15%)`;
+    return `${name} mastery ${MASTERY_CAP} (maxed): no XP falloff · +3% ${skill} XP (cap +15%)`;
   }
   const remaining = Math.max(0, masteryThreshold(next) - mxp);
   const gain = actionMasteryXp(seconds);
@@ -285,12 +294,13 @@ export function combatNextLine(state: Save, enemyId: string): string | null {
   const enemy = ENEMY_BY_ID[enemyId];
   if (!enemy) return null;
   const kills = state.enemyKills[enemyId] ?? 0;
-  const level = masteryLevel(kills * 102);
+  const level = masteryLevel(kills * ENEMY_MASTERY_XP);
   const next = PERK_LEVELS.find((perk) => level < perk);
-  if (!next) return `${enemy.name} mastery 40 (maxed) · +10% loot coins from kill 1,119.`;
-  const needKills = Math.ceil(masteryThreshold(next) / 102) - kills;
-  const bonus = next === 40 ? ' · +10% loot coins from kill 1,119' : '';
-  return `${enemy.name} mastery ${next} in ${fmt(needKills)} kills${bonus}.`;
+  if (!next) return `${enemy.name} mastery ${MASTERY_CAP} (maxed) · +25% loot coins.`;
+  const reachKills = Math.ceil(masteryThreshold(next) / ENEMY_MASTERY_XP);
+  const perk = enemyPerkLabel(next);
+  const bonus = perk ? `${perk} from kill ${fmt(reachKills + 1)}` : '';
+  return `${enemy.name} mastery ${next} in ${fmt(reachKills - kills)} kills${bonus}.`;
 }
 
 export function enemyPerkKills(): readonly number[] {
@@ -323,7 +333,14 @@ export function masterySheetLines(state: Save, id: string): { label: string; det
   return PERK_LEVELS.map((perk) => {
     const reached = level >= perk;
     const remaining = Math.max(0, masteryThreshold(perk) - mxp);
-    const detail = reached ? 'Reached' : `${fmt(remaining)} MXP to go`;
+    const clock = perk === 90 && reached ? overclockState(state, id) : null;
+    const detail = clock
+      ? clock.queued > 0
+        ? `Burst running · ${clock.queued} actions left`
+        : `Reached · next burst after ${Math.ceil(clock.leftMs / 60000)} min of work`
+      : reached
+        ? 'Reached'
+        : `${fmt(remaining)} MXP to go`;
     return { label: `Mastery ${perk}: ${PERK_LABEL[perk]}`, detail };
   });
 }
@@ -333,7 +350,7 @@ export function combatSheetLines(state: Save, enemyId: string): { label: string;
   const lines = ENEMY_PERK_KILLS.map((need, index) => {
     const perk = PERK_LEVELS[index];
     return {
-      label: `${fmt(need)} kills · mastery ${perk}`,
+      label: `${fmt(need)} kills · mastery ${perk}${enemyPerkLabel(perk)}`,
       detail: kills >= need ? 'Reached' : `${fmt(need - kills)} kills to go`,
     };
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HABITAT_BY_ID, NODE_BY_ID, XP_CAP } from '../src/content';
+import { HABITAT_BY_ID, NODE_BY_ID, XP_TABLE, setLevelCapForTests } from '../src/content';
 import {
   creditOffline,
   deserialize,
@@ -19,6 +19,10 @@ import { formatActionNotes } from '../src/floaters';
 import { actionMasteryXp, masteryThreshold } from '../src/mastery';
 import { runReferenceRoute } from '../src/route';
 import { mainHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
+const XP_CAP = XP_TABLE[40];
 
 const HOUR = 3_600_000;
 const TICKS = 10_000;
@@ -228,17 +232,17 @@ describe('grove second roll', () => {
     const route = runReferenceRoute({ seed: 1, expectedLoot: true });
     const needed = routeNeed(route);
     expect(needed).toBe(41_878);
-    expect(Math.round((route.elapsedMs / HOUR) * 1_000_000) / 1_000_000).toBe(30.452316);
-    expect(Math.round(route.earned)).toBe(75_514);
-    expect(Math.round(route.earned) - needed).toBe(33_636);
+    expect(Math.round((route.elapsedMs / HOUR) * 1_000_000) / 1_000_000).toBe(30.314529);
+    expect(Math.round(route.earned)).toBe(81_981);
+    expect(Math.round(route.earned) - needed).toBe(40_103);
     expect(route.state.owned.includes('Foraging')).toBe(false);
 
     const meadowGrind = runReferenceRoute({ seed: 1, expectedLoot: true, meadowGrind: true });
     const meadowNeeded = routeNeed(meadowGrind);
     expect(meadowNeeded).toBe(41_878);
-    expect(Math.round((meadowGrind.elapsedMs / HOUR) * 1_000_000) / 1_000_000).toBe(30.445805);
-    expect(Math.round(meadowGrind.earned)).toBe(75_350);
-    expect(Math.round(meadowGrind.earned) - meadowNeeded).toBe(33_472);
+    expect(Math.round((meadowGrind.elapsedMs / HOUR) * 1_000_000) / 1_000_000).toBe(30.314529);
+    expect(Math.round(meadowGrind.earned)).toBe(81_981);
+    expect(Math.round(meadowGrind.earned) - meadowNeeded).toBe(40_103);
     expect(meadowGrind.state.owned.includes('Foraging')).toBe(false);
   });
 });

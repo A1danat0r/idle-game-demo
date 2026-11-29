@@ -26,8 +26,8 @@ import {
   SKILL_PRICES,
   SHOP_ITEMS,
   SHOP_PRICE,
-  LEVEL_CAP,
-  XP_CAP,
+  levelCapFor,
+  xpCapFor,
   XP_TABLE,
   equippedGear,
   gearStatText,
@@ -73,6 +73,9 @@ import {
   shopStock,
   skillLevel,
   toolTier,
+  momentumStreak,
+  seamProgress,
+  sellFactor,
   skillFalloff,
   restedFor,
   restedMs,
@@ -104,6 +107,7 @@ import {
   PLOT_GATES,
   isPlotCrop,
 } from './plots';
+import { TRAIT_LEVEL, hasTrait, traitLine } from './traits';
 import { YARD_BUILDINGS, YARD_NAMES, YARD_TILES, openYardTiles, yardBonus, yardTileLevel } from './yard';
 import { MARKS, MARK_TEXT, markRecipeId, modifiersFor, rankCost } from './marks';
 import { deriveProfileStats, formatPlayed, formatSavedAt } from './profile';
@@ -111,9 +115,9 @@ import {
   actionXpMultiplier,
   globalXpBonus,
   countMaxed,
+  ignoresFalloff,
   masteryLevel,
   masteryProgress,
-  sellMultiplier,
 } from './mastery';
 
 export const TAB_IDS = ['skills', 'skill', 'combat', 'inventory', 'equipment', 'profile'] as const;
@@ -208,8 +212,9 @@ function lockBadge(extra = ''): string {
   return `<span class="tag" aria-label="Locked">${lock}${extra}</span>`;
 }
 
-function falloffTag(skill: SkillId, level: number, actionLevel: number, xp: number): string {
-  if (xp + 1e-9 >= XP_CAP) return '';
+function falloffTag(skill: SkillId, level: number, actionLevel: number, xp: number, mxp = 0): string {
+  if (xp + 1e-9 >= xpCapFor(skill)) return '';
+  if (ignoresFalloff(masteryLevel(mxp))) return '';
   const factor = skillFalloff(skill, level, actionLevel);
   if (factor === 1) return '';
   return `<span class="tag">${Math.round(factor * 100)}% XP</span>`;
@@ -217,7 +222,7 @@ function falloffTag(skill: SkillId, level: number, actionLevel: number, xp: numb
 
 /** Shown on a gathering row that would spend the skill's rest: doubled XP and the time held. */
 function restTag(state: Save, skill: SkillId, id: string): string {
-  if ((state.xp[skill] ?? 0) + 1e-9 >= XP_CAP) return '';
+  if ((state.xp[skill] ?? 0) + 1e-9 >= xpCapFor(skill)) return '';
   if (!restedFor(state, skill, id)) return '';
   const minutes = Math.max(1, Math.ceil(restedMs(state, skill) / 60000));
   return `<span class="tag on">Rested 2× XP · ${minutes}m</span>`;
@@ -252,9 +257,9 @@ function activityMastery(state: Save): { pct: number } | null {
   return { pct: masteryProgress(mxp) };
 }
 
-function xpView(xp: number): { level: number; pct: number; text: string } {
-  const level = levelForXp(xp);
-  if (level >= LEVEL_CAP) return { level, pct: 100, text: `${fmtXp(xp)} XP · cap` };
+function xpView(xp: number, skill: SkillId): { level: number; pct: number; text: string } {
+  const level = Math.min(levelForXp(xp), levelCapFor(skill));
+  if (level >= levelCapFor(skill)) return { level, pct: 100, text: `${fmtXp(xp)} XP · cap` };
   const prev = XP_TABLE[level];
   const next = XP_TABLE[level + 1];
   return { level, pct: ((xp - prev) / (next - prev)) * 100, text: `${fmtXp(xp)} / ${fmt(next)} XP` };
@@ -467,7 +472,7 @@ function activityDetail(state: Save): string {
   if (activity.kind === 'gather') {
     const node = NODES.find((row) => row.id === activity.nodeId)!;
     const seconds = actionSeconds(state, node.id);
-    const unit = (ITEMS[node.id]?.sell ?? 0) * sellMultiplier(state.mastery, node.id);
+    const unit = (ITEMS[node.id]?.sell ?? 0) * sellFactor(state, node.id);
     const perHour = Math.round((3600 * unit) / seconds);
     return `${timeLabel(state, node.id)} · ${node.xp} XP · ${fmt(perHour)} coins/h if sold`;
   }
@@ -617,7 +622,7 @@ function activeSkill(state: Save): SkillId | null {
 function skillsHtml(state: Save): string {
   const next = skillPrice(state.purchaseCount);
   const owned = (skill: SkillId) => state.owned.includes(skill);
-  const maxed = state.owned.filter((skill) => (state.xp[skill] ?? 0) + 1e-9 >= XP_CAP).length;
+  const maxed = state.owned.filter((skill) => (state.xp[skill] ?? 0) + 1e-9 >= xpCapFor(skill)).length;
   const groups = SKILL_GROUPS.map((group) => {
     const mine = group.skills.filter((skill) => owned(skill));
     if (mine.length === 0) return '';
@@ -652,8 +657,8 @@ function skillsHtml(state: Save): string {
 
 function skillTile(state: Save, skill: SkillId): string {
   const xp = state.xp[skill] ?? 0;
-  const view = xpView(xp);
-  const max = xp + 1e-9 >= XP_CAP;
+  const view = xpView(xp, skill);
+  const max = xp + 1e-9 >= xpCapFor(skill);
   const lv = max ? `<span class="lv max">MAX ${view.level}</span>` : `<span class="lv">Lv ${view.level}</span>`;
   const cls = `skilltile${max ? ' max' : ''}${activeSkill(state) === skill ? ' active' : ''}`;
   const body = `${skillRing(skill, view.pct, max)}<b>${skill}</b>${lv}`;
@@ -665,12 +670,22 @@ function isCombat(skill: SkillId): boolean {
   return skill === 'Attack' || skill === 'Strength' || skill === 'Defence' || skill === 'Ranged' || skill === 'Magic';
 }
 
+/** The skill's signature, worded for its current level. Empty for skills that already play their own way. */
+function traitHtml(state: Save, skill: SkillId): string {
+  if (!hasTrait(skill)) return '';
+  const level = skillLevel(state, skill);
+  const nodeId = state.activity?.kind === 'gather' ? state.activity.nodeId : '';
+  const streak =
+    skill === 'Woodcutting' ? momentumStreak(state, nodeId) : skill === 'Mining' ? seamProgress(state, nodeId) : 0;
+  return `<small class="${level >= TRAIT_LEVEL ? 'ok' : ''}" data-trait>${esc(traitLine(skill, level, streak))}</small>`;
+}
+
 function skillHtml(state: Save, view: View): string {
   const skill = view.skill;
   if (!skill || !state.owned.includes(skill) || skill === 'Hitpoints' || isCombat(skill)) {
     return `<div class="empty">Choose a gathering or production skill from Skills.</div>`;
   }
-  const xp = xpView(state.xp[skill] ?? 0);
+  const xp = xpView(state.xp[skill] ?? 0, skill);
   const tier =
     skill === 'Woodcutting' || skill === 'Mining' || skill === 'Fishing' || skill === 'Foraging'
       ? `<small>Tool tier ${toolTier(state, skill)}</small>`
@@ -680,7 +695,7 @@ function skillHtml(state: Save, view: View): string {
   const bonus = globalXpBonus(state.mastery, skill);
   const bonusLine =
     maxed > 0 ? `<small class="ok">+${Math.round(bonus * 100)}% XP, ${Math.min(maxed, 5)} of 5 mastered</small>` : '';
-  const head = `<div class="skillhead"><div class="emblem">${icon(SKILL_ICON[skill], 30)}</div><div class="grow"><h2>${skill}</h2><small>Lv ${xp.level} · ${xp.text}</small>${bar(xp.pct)}${bonusLine}${tier}</div></div>`;
+  const head = `<div class="skillhead"><div class="emblem">${icon(SKILL_ICON[skill], 30)}</div><div class="grow"><h2>${skill}</h2><small>Lv ${xp.level} · ${xp.text}</small>${bar(xp.pct)}${bonusLine}${tier}${traitHtml(state, skill)}</div></div>`;
   if (skill === 'Exploration') {
     return `${head}
       ${nextRow(explorationNextLine(state, expeditionNextId(state, view)))}
@@ -762,7 +777,7 @@ function routeRow(state: Save, view: View, route: ReturnType<typeof explorationR
     .filter((item) => item.qty > 0)
     .map((item) => `${fmt(item.qty)} ${countedLabel(item.qty, item.id)}`)
     .join(', ');
-  const atCap = (state.xp.Exploration ?? 0) >= XP_CAP - 1e-9;
+  const atCap = (state.xp.Exploration ?? 0) >= xpCapFor('Exploration') - 1e-9;
   const empty = preview.xp <= 1e-9 && preview.items.every((item) => item.qty <= 0);
   const xpClause = atCap ? '' : ` · ${fmtXpAmount(preview.xp)} XP`;
   const haul = empty ? 'no items' : haulItems ? `${haulItems}${xpClause}` : `${fmtXpAmount(preview.xp)} XP`;
@@ -978,7 +993,7 @@ function habitatCards(state: Save): string {
         ? 'Buy a node below to open'
         : `Foraging ${gate}`;
     const tag = pace
-      ? falloffTag('Foraging', skillLevel(state, 'Foraging'), pace.level, state.xp.Foraging ?? 0) +
+      ? falloffTag('Foraging', skillLevel(state, 'Foraging'), pace.level, state.xp.Foraging ?? 0, state.mastery[habitatMasteryId(habitat.id)] ?? 0) +
         restTag(state, 'Foraging', habitat.id)
       : '';
     const entries = habitat.entries
@@ -1025,8 +1040,8 @@ function nodeRow(state: Save, node: (typeof NODES)[number]): string {
   }
   const click = usable ? `data-node="${node.id}"` : '';
   const xp = fmtAmount(node.xp * actionXpMultiplier(state.mastery, node.id, node.skill));
-  const sell = fmtAmount((ITEMS[node.id]?.sell ?? 0) * sellMultiplier(state.mastery, node.id));
-  return `<div class="row node ${reached ? '' : 'dim'}" ${click}><div class="ico wood">${icon(ITEMS[node.id].icon, 34)}</div><div class="grow"><b>${esc(itemName(node.id))}</b><small class="${reached ? 'ok' : ''}">Level ${node.level}</small>${falloffTag(node.skill, level, node.level, state.xp[node.skill] ?? 0)}${usable ? restTag(state, node.skill, node.id) : ''}${masteryLine(state.mastery[node.id] ?? 0)}<small>${timeLabel(state, node.id)} · ${xp} XP · sells ${sell}</small></div>${right}</div>`;
+  const sell = fmtAmount((ITEMS[node.id]?.sell ?? 0) * sellFactor(state, node.id));
+  return `<div class="row node ${reached ? '' : 'dim'}" ${click}><div class="ico wood">${icon(ITEMS[node.id].icon, 34)}</div><div class="grow"><b>${esc(itemName(node.id))}</b><small class="${reached ? 'ok' : ''}">Level ${node.level}</small>${falloffTag(node.skill, level, node.level, state.xp[node.skill] ?? 0, state.mastery[node.id] ?? 0)}${usable ? restTag(state, node.skill, node.id) : ''}${masteryLine(state.mastery[node.id] ?? 0)}<small>${timeLabel(state, node.id)} · ${xp} XP · sells ${sell}</small></div>${right}</div>`;
 }
 
 function recipeRow(state: Save, recipe: (typeof RECIPES)[number]): string {
@@ -1059,7 +1074,7 @@ function recipeRow(state: Save, recipe: (typeof RECIPES)[number]): string {
             ? `<button type="button" class="tag btn" disabled>Start</button>`
             : `<button type="button" class="tag btn" data-recipe="${recipe.id}">Start</button>`;
   const xp = fmtAmount(known ? 0 : recipe.xp * actionXpMultiplier(state.mastery, recipe.id, recipe.skill));
-  const sell = output ? fmtAmount((ITEMS[output.id]?.sell ?? 0) * sellMultiplier(state.mastery, output.id)) : '0';
+  const sell = output ? fmtAmount((ITEMS[output.id]?.sell ?? 0) * sellFactor(state, output.id)) : '0';
   const heal = output ? ITEMS[output.id]?.heal : undefined;
   const title = actionTitle(recipe);
   const iconName = output ? ITEMS[output.id]?.icon ?? 'part' : 'stone';
@@ -1072,7 +1087,7 @@ function recipeRow(state: Save, recipe: (typeof RECIPES)[number]): string {
   const detail = later
     ? `Coming later${heal ? ` · heals ${heal}` : ''}`
     : `${timeLabel(state, recipe.id)} · ${xp} XP · sells ${sell}${heal ? ` · heals ${heal}` : ''}${refundText}${need ? ` · ${esc(need)}` : ''}`;
-  const xpTag = later || !falloffApplies(recipe.skill, 'recipe') ? '' : falloffTag(recipe.skill, level, recipe.level, state.xp[recipe.skill] ?? 0);
+  const xpTag = later || !falloffApplies(recipe.skill, 'recipe') ? '' : falloffTag(recipe.skill, level, recipe.level, state.xp[recipe.skill] ?? 0, state.mastery[recipe.id] ?? 0);
   return `<div class="row node ${reached && !later ? '' : 'dim'}"><div class="ico wood">${icon(iconName, 34)}</div><div class="grow"><b>${esc(title)}</b><small>Level ${recipe.level}${recipe.tool ? ' · tool' : ''}${standing ? (placed ? ' · Placed' : ' · In store') : recipe.oneTime && !known ? ' · build' : ''}${stats ? ` · ${esc(stats)}` : ''}</small>${xpTag}${later ? '' : masteryLine(state.mastery[recipe.id] ?? 0)}<small>${esc(inputs)} → ${output ? output.qty : 'structure'}</small><small>${detail}</small></div>${right}</div>`;
 }
 
@@ -1537,7 +1552,7 @@ export function devHtml(): string {
     <button type="button" class="tag btn" data-ff-apply>Advance</button>
     <label>Set coins <input data-set-coins type="number" min="0" step="1" value="0"></label>
     <button type="button" class="tag btn" data-apply-coins>Apply coins</button>
-    <label>Skill level <input data-set-skill value="Fishing"> <input data-set-level type="number" min="1" max="40" value="10"></label>
+    <label>Skill level <input data-set-skill value="Fishing"> <input data-set-level type="number" min="1" max="100" value="10"></label>
     <button type="button" class="tag btn" data-apply-level>Apply level</button>
     <label>Give item <input data-give-id value="food.roast_minnows"> <input data-give-qty type="number" min="1" value="20"></label>
     <button type="button" class="tag btn" data-apply-give>Give</button>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { XP_CAP, XP_TABLE } from '../src/content';
+import { XP_TABLE, setLevelCapForTests } from '../src/content';
 import {
   EXPEDITION_MS,
   buyNode,
@@ -25,6 +25,10 @@ import {
 } from '../src/engine';
 import { actionMasteryXp, actionXpMultiplier, masteryLevel, masteryThreshold } from '../src/mastery';
 import { activityHtml, backgroundStripHtml, mainHtml, reportHtml, shellHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
+const XP_CAP = XP_TABLE[40];
 
 const QUARTER = EXPEDITION_MS[0];
 const HOUR = EXPEDITION_MS[1];
@@ -422,7 +426,8 @@ describe('exploration expeditions', () => {
     expect(report.masteryLevels.find((row) => row.id === STREAM)).toMatchObject({ name: 'Stream survey', before: 1, after: 11 });
     expect(report.perksUnlocked).toContain('Stream survey mastery 10: sell value +5%');
     expect(report.perksUnlocked.join(' ')).not.toContain('Weathered agate mastery');
-    expect(report.actions).toBe(346 + 1);
+    // 347 pine chops, one more than before: Woodcutting reaches 10 in this window and Momentum starts.
+    expect(report.actions).toBe(347 + 1);
     const html = reportHtml(report);
     expect(html).toContain('Stream survey 1 → 11');
     expect(html).not.toContain('Weathered agate 1 → 11');
@@ -471,12 +476,13 @@ describe('exploration expeditions', () => {
       if (!maxedAt && masteryLevel(mxp) >= 40) maxedAt = tick;
     }
     expect(maxedAt).toBe(1545);
-    expect(26 * (1545 * 1.05 + 7641 * 1.08)).toBeCloseTo(256737.78, 4);
-    expect(uncapped).toBeCloseTo(256737.78, 4);
+    // 1.05 to tick 1545, then 1.08, then 1.13 once the track passes mastery 70 and its XP perk is +10%.
+    expect(uncapped).toBeGreaterThan(26 * (1545 * 1.05 + 7641 * 1.08));
+    expect(uncapped).toBeCloseTo(257101.78, 4);
     startExpedition(eight, STREAM, EIGHT, 0);
     creditOffline(eight, EIGHT);
     expect(eight.bank[AGATE]).toBe(9186);
-    expect(eightPreview.xp).toBeCloseTo(52971.828, 4);
+    expect(eightPreview.xp).toBeCloseTo(52990.028, 4);
     expect(eight.xp.Exploration).toBeCloseTo(eightPreview.xp, 4);
 
     const crossing = explorer(1);
@@ -682,7 +688,7 @@ describe('bridge approach pays alum', () => {
     expect(state.bank[ALUM]).toBe(5236);
     expect(state.xp.Exploration).toBe(XP_CAP);
     expect(state.mastery[BRIDGE]).toBe(287980);
-    expect(masteryLevel(state.mastery[BRIDGE])).toBe(40);
+    expect(masteryLevel(state.mastery[BRIDGE])).toBe(62);
     expect(sellAlum(state)).toBe(62832);
 
     const tick = 5500;
@@ -887,18 +893,18 @@ describe('bridge approach pays alum', () => {
     const report = creditOffline(state, away);
     expect(report.expeditionLine).toBe('Expedition: Bridge approach survey, 5,236 ticks, Alum ×5,236 — finished');
     const html = reportHtml(report);
-    expect(html).toContain('Bridge approach survey 1 → 40');
+    expect(html).toContain('Bridge approach survey 1 → 62');
     const levels = html.slice(html.indexOf('<dt>Levels</dt>'), html.indexOf('<dt>Gained</dt>'));
-    expect(levels).toContain('Woodcutting 1→24');
+    expect(levels).toContain('Woodcutting 1→25');
     expect(levels).not.toContain('Exploration');
     expect(1040 * actionMasteryXp(2.6)).toBeLessThan(masteryThreshold(20));
     expect(1041 * actionMasteryXp(2.6)).toBeGreaterThanOrEqual(masteryThreshold(20));
     expect(1041 * 2.6).toBeCloseTo(2706.6, 4);
     expect(1041 + Math.floor((24 * 60 * 60 - 2706.6) / (2.6 * 0.95))).toBe(34924);
     expect(1041 + Math.floor((8 * 60 * 60 - 2706.6) / (2.6 * 0.95))).toBe(11605);
-    expect(pineReport.actions).toBe(11605);
+    expect(pineReport.actions).toBe(12858);
     expect(pineReport.creditedMs).toBe(8 * 60 * 60 * 1000);
-    expect(report.actions).toBe(11606);
+    expect(report.actions).toBe(12859);
     expect(state.bank[ALUM]).toBe(5236);
     expect(state.xp.Exploration).toBe(XP_CAP);
   });
