@@ -95,6 +95,7 @@ import {
   usedBy,
 } from './milestones';
 import { enemyFigure, playerFigure } from './sprites';
+import { adventurerAvatar } from './avatar';
 import {
   AUTO_REPLANT_COST,
   BONE_COMPOST_ITEM_ID,
@@ -281,7 +282,7 @@ export function shellHtml(header: string, message: string, main: string, activit
 
 export function headerHtml(state: Save, devOn: boolean): string {
   return `<header class="top">
-    <div class="avatar">${playerFigure(30)}</div>
+    <div class="avatar">${adventurerAvatar(38)}</div>
     <div class="coins" data-coins>${coin(state.coins)}</div>
     ${devOn ? '<button type="button" class="devbtn" data-dev-open>Dev</button>' : ''}
     <button type="button" class="build" data-about><b>${esc(__BUILD_LABEL__)}</b>${esc(__COMMIT_SHA__)}</button>
@@ -571,40 +572,93 @@ function profileHtml(state: Save, devOn: boolean, resetConfirm: boolean): string
     </div>`;
 }
 
+/** Stroke glyphs for the skill tiles, drawn on a 24-unit grid in the current text colour. */
+const SKILL_GLYPH: Record<SkillId, string> = {
+  Attack: 'M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2',
+  Strength: 'M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12',
+  Defence: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z',
+  Ranged: 'M5 19L19 5M19 5h-5M19 5v5M5 5c6 0 14 8 14 14',
+  Magic: 'M5 19L17 7M16 2l1 3 3 1-3 1-1 3-1-3-3-1 3-1z',
+  Hitpoints: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z',
+  Woodcutting: 'M14 4l6 6M17 7L5 19M14 4c3-1 6 0 7 2-2 0-4 1-4 3',
+  Fishing: 'M3 12c3-4 7-5 11-5 3 0 5 2 7 5-2 3-4 5-7 5-4 0-8-1-11-5zM3 12l-1-3M3 12l-1 3M16 11h.01',
+  Mining: 'M3 21l9-9M8 4c4-1 9 1 12 6M13 7l4 4',
+  Foraging: 'M5 19c0-8 6-14 14-14 0 8-6 14-14 14zM5 19l7-7',
+  Farming: 'M12 21v-9M12 12c0-4-3-6-7-6 0 4 3 6 7 6zM12 12c0-4 3-6 7-6 0 4-3 6-7 6z',
+  Exploration: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z',
+  Cooking: 'M4 11h16v2a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6zM2 11h20M9 7c0-1 1-2 1-3M14 7c0-1 1-2 1-3',
+  Smithing: 'M4 8h12l4-2v4l-4 2h-6v3h3v3H7v-3h1v-3H6z',
+  Crafting: 'M6 4a2 2 0 1 0 0 .1M6 20a2 2 0 1 0 0 .1M8 5l12 12M8 19L20 7',
+  Alchemy: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7 15h10',
+  Construction: 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6',
+  Enchanting: 'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5z',
+};
+
+function skillGlyph(skill: SkillId, size: number): string {
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${SKILL_GLYPH[skill]}"/></svg>`;
+}
+
+/** Level ring: the arc is progress through the current level. A capped skill shows a full gold ring. */
+function skillRing(skill: SkillId, pct: number, max: boolean): string {
+  const arc = max ? 100 : Math.max(0, Math.min(100, pct));
+  const color = max ? 'var(--gold)' : 'var(--ember)';
+  return `<div class="skillring"><svg class="ring" width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23" fill="#10160E" stroke="#2A3327" stroke-width="3.5"/><circle cx="26" cy="26" r="23" fill="none" stroke="${color}" stroke-width="3.5" stroke-linecap="round" pathLength="100" stroke-dasharray="${arc} 100"/></svg><div class="glyph">${skillGlyph(skill, 24)}</div></div>`;
+}
+
+function activeSkill(state: Save): SkillId | null {
+  const a = state.activity;
+  if (!a) return null;
+  if (a.kind === 'gather') return NODE_BY_ID[a.nodeId]?.skill ?? null;
+  if (a.kind === 'forage') return 'Foraging';
+  if (a.kind === 'produce') return RECIPE_BY_ID[a.recipeId]?.skill ?? null;
+  return a.style;
+}
+
 function skillsHtml(state: Save): string {
   const next = skillPrice(state.purchaseCount);
+  const owned = (skill: SkillId) => state.owned.includes(skill);
+  const maxed = state.owned.filter((skill) => (state.xp[skill] ?? 0) + 1e-9 >= XP_CAP).length;
   const groups = SKILL_GROUPS.map((group) => {
-    const rows = group.skills
-      .filter((skill) => skill !== 'Hitpoints' || state.owned.includes('Hitpoints'))
-      .map((skill) => skillRow(state, skill, next))
-      .join('');
-    return `<h3>${group.name}</h3><div class="list">${rows}</div>`;
+    const mine = group.skills.filter((skill) => owned(skill));
+    if (mine.length === 0) return '';
+    const tiles = mine.map((skill) => skillTile(state, skill)).join('');
+    return `<div class="skillgroup"><h3>${group.name}</h3><small>${mine.length} of ${group.skills.length - (group.name === 'Combat' ? 1 : 0)} owned</small></div><div class="skillgrid">${tiles}</div>`;
   }).join('');
+  const lockedSkills = SKILL_GROUPS.flatMap((group) => group.skills.filter((skill) => skill !== 'Hitpoints' && !owned(skill)));
+  const affordable = next != null && state.coins + 1e-9 >= next;
+  const unlockButton = (skill: SkillId) =>
+    next == null
+      ? `<div class="unlock" aria-disabled="true">${skillGlyph(skill, 18)}<b>${skill}</b></div>`
+      : `<button type="button" class="unlock" data-buy-skill="${skill}"${buyOff(affordable)}>${skillGlyph(skill, 18)}<b>${skill}</b></button>`;
+  const unlocks = SKILL_GROUPS.map((group) => {
+    const shut = group.skills.filter((skill) => skill !== 'Hitpoints' && !owned(skill));
+    return shut.length === 0 ? '' : `<small class="unlockgroup">${group.name}</small>${shut.map(unlockButton).join('')}`;
+  }).join('');
+  const unlockPanel =
+    lockedSkills.length === 0
+      ? ''
+      : `<div class="panel unlockpanel"><div class="unlockhead"><h3>Unlock more</h3>${next == null ? '<small>No demo slots left</small>' : coin(next)}</div>
+    <p class="note">Same price whichever you pick. Hitpoints comes free with the first combat skill.</p>
+    <div class="unlockgrid">${unlocks}</div></div>`;
   const curve = SKILL_PRICES.slice(0, DEMO_PURCHASE_SLOTS)
     .map((price, index) => `<div class="k ${index === state.purchaseCount ? 'next' : ''}"><small>#${index + 1}</small>${fmt(price)}</div>`)
     .join('');
-  return `${title('Skills')}
-    <p class="note">The next skill costs the same whichever one you buy. Hitpoints is free with the first combat skill.</p>
+  const sub = maxed > 0 ? `${maxed} ${maxed === 1 ? 'skill' : 'skills'} maxed` : `${state.owned.length} owned`;
+  return `${title('Skills')}<p class="skillsub">${sub}</p>
     ${groups}
+    ${unlockPanel}
     <div class="panel"><h3>Skill prices</h3><div class="curve">${curve}</div></div>`;
 }
 
-function skillRow(state: Save, skill: SkillId, next: number | null): string {
-  if (skill === 'Hitpoints') {
-    const view = xpView(state.xp.Hitpoints ?? 0);
-    return `<div class="row owned"><div class="ico gold">H</div><div class="grow"><b>Hitpoints <em>Lv ${view.level}</em></b>${bar(view.pct)}<small>Free with the first combat skill · ${view.text}</small></div></div>`;
-  }
-  if (!state.owned.includes(skill)) {
-    const affordable = next != null && state.coins + 1e-9 >= next;
-    const buy =
-      next == null
-        ? ''
-        : `<button type="button" class="tag btn" data-buy-skill="${skill}"${buyOff(affordable)}>Buy</button>`;
-    return `<div class="row locked"><div class="ico">${lock}</div><div class="grow"><b>${skill}</b><small>Locked</small></div><div class="price"><small>Unlock</small>${coin(next ?? 0)}${buy}</div></div>`;
-  }
-  const view = xpView(state.xp[skill] ?? 0);
-  const open = true;
-  return `<button type="button" class="row owned" data-open-skill="${skill}" ${open ? '' : 'disabled'}><div class="ico gold">${skill[0]}</div><div class="grow"><b>${skill} <em>Lv ${view.level}</em></b>${bar(view.pct)}<small>${skill === 'Woodcutting' ? 'Free from the start' : 'Owned'} · ${view.text}</small></div></button>`;
+function skillTile(state: Save, skill: SkillId): string {
+  const xp = state.xp[skill] ?? 0;
+  const view = xpView(xp);
+  const max = xp + 1e-9 >= XP_CAP;
+  const lv = max ? `<span class="lv max">MAX ${view.level}</span>` : `<span class="lv">Lv ${view.level}</span>`;
+  const cls = `skilltile${max ? ' max' : ''}${activeSkill(state) === skill ? ' active' : ''}`;
+  const body = `${skillRing(skill, view.pct, max)}<b>${skill}</b>${lv}`;
+  if (skill === 'Hitpoints') return `<div class="${cls}" title="${esc(view.text)}">${body}</div>`;
+  return `<button type="button" class="${cls}" data-open-skill="${skill}" aria-label="${skill}, level ${view.level}">${body}</button>`;
 }
 
 function isCombat(skill: SkillId): boolean {
