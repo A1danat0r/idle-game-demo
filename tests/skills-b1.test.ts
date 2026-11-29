@@ -87,17 +87,19 @@ describe('B1 skills and gathering', () => {
 
   it('groups the six tabs worth of skills without adding a tab', () => {
     const html = mainHtml(newGame(0), view(), 0);
-    const combat = html.indexOf('>Combat<');
-    const gathering = html.indexOf('>Gathering<');
-    const production = html.indexOf('>Production<');
+    expect(html.indexOf('>Gathering</h3>')).toBeLessThan(html.indexOf('data-open-skill="Woodcutting"'));
+    const panel = html.slice(html.indexOf('Unlock more'));
+    const combat = panel.indexOf('>Combat<');
+    const gathering = panel.indexOf('>Gathering<');
+    const production = panel.indexOf('>Production<');
     expect(combat).toBeGreaterThan(0);
     expect(gathering).toBeGreaterThan(combat);
     expect(production).toBeGreaterThan(gathering);
-    expect(html.indexOf('Foraging')).toBeGreaterThan(gathering);
-    expect(html.indexOf('Foraging')).toBeLessThan(production);
-    expect(html.indexOf('Ranged')).toBeGreaterThan(combat);
-    expect(html.indexOf('Ranged')).toBeLessThan(gathering);
-    expect(html.indexOf('Crafting')).toBeGreaterThan(production);
+    expect(panel.indexOf('Foraging')).toBeGreaterThan(gathering);
+    expect(panel.indexOf('Foraging')).toBeLessThan(production);
+    expect(panel.indexOf('Ranged')).toBeGreaterThan(combat);
+    expect(panel.indexOf('Ranged')).toBeLessThan(gathering);
+    expect(panel.indexOf('Crafting')).toBeGreaterThan(production);
     expect(SKILL_GROUPS).toHaveLength(3);
   });
 });

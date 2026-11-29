@@ -20,14 +20,16 @@ const skillsView: View = {
 };
 
 describe('skills order and enemy placeholders', () => {
-  it('groups combat, then gathering, then production', () => {
+  it('groups owned skills combat, gathering, production, then lists locked ones the same way under Unlock more', () => {
     const fresh = mainHtml(newGame(0), skillsView, 0);
+    const unlockAt = fresh.indexOf('Unlock more');
+    expect(fresh.indexOf('<b>Woodcutting')).toBeLessThan(unlockAt);
     const locked = [
       'Attack', 'Strength', 'Defence', 'Ranged', 'Magic',
-      'Woodcutting', 'Fishing', 'Mining', 'Foraging', 'Farming', 'Exploration',
+      'Fishing', 'Mining', 'Foraging', 'Farming', 'Exploration',
       'Cooking', 'Smithing', 'Crafting', 'Alchemy', 'Construction', 'Enchanting',
     ];
-    let at = -1;
+    let at = unlockAt;
     for (const name of locked) {
       const next = fresh.indexOf(`<b>${name}`);
       expect(next, name).toBeGreaterThan(at);
@@ -38,13 +40,14 @@ describe('skills order and enemy placeholders', () => {
     const owned = newGame(0);
     owned.owned.push('Attack', 'Hitpoints');
     const html = mainHtml(owned, skillsView, 0);
-    const order = ['Attack', 'Strength', 'Defence', 'Ranged', 'Magic', 'Hitpoints', 'Woodcutting'];
+    const order = ['Attack', 'Hitpoints', 'Woodcutting'];
     at = -1;
     for (const name of order) {
       const next = html.indexOf(`<b>${name}`);
       expect(next, name).toBeGreaterThan(at);
       at = next;
     }
+    expect(html.indexOf('<b>Strength')).toBeGreaterThan(html.indexOf('Unlock more'));
   });
 
   it('gives every enemy a different placeholder', () => {
