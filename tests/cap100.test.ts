@@ -102,17 +102,13 @@ describe('level cap 100', () => {
     expect(levelForXp(XP_CAP * 2)).toBe(100);
   });
 
-  it('takes gathering and production to 100 and holds combat at 40', () => {
-    for (const skill of TRAINED) expect(levelCapFor(skill), skill).toBe(100);
-    for (const skill of COMBAT_SKILLS) expect(levelCapFor(skill), skill).toBe(40);
+  it('takes every skill to 100, combat included', () => {
+    for (const skill of [...TRAINED, ...COMBAT_SKILLS]) expect(levelCapFor(skill), skill).toBe(100);
     const state = fresh('Woodcutting', 99);
     expect(addXp(state, 'Woodcutting', 1e9)).toBe(XP_TABLE[100] - XP_TABLE[99]);
     expect(addXp(state, 'Woodcutting', 50)).toBe(0);
-    setSkillLevel(state, 'Attack', 39);
-    addXp(state, 'Attack', 1e9);
-    expect(state.xp.Attack).toBe(XP_TABLE[40]);
-    setSkillLevel(state, 'Strength', 90);
-    expect(state.xp.Strength).toBe(XP_TABLE[40]);
+    setSkillLevel(state, 'Attack', 40);
+    expect(addXp(state, 'Attack', 500)).toBe(500);
   });
 });
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAP100_RECIPES } from '../src/cap100';
 import { CAP40_NODES, CAP40_RECIPES } from '../src/cap40';
 import {
+  ENEMIES,
   ITEMS,
   NODES,
   RECIPES,
@@ -10,7 +11,6 @@ import {
 } from '../src/content';
 import { addXp, equip, newGame, startProduce, stepCompletion } from '../src/engine';
 import { MASTERY_CAP, masteryLevel, masteryThreshold } from '../src/mastery';
-import { mainHtml, type View } from '../src/ui';
 
 // Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
 setLevelCapForTests(40);
@@ -78,32 +78,27 @@ describe('demo skill cap 40', () => {
     });
   });
 
-  it('shows Quarry and Undercroft rows and keeps their actions disabled', () => {
-    const locked = RECIPES.filter((recipe) => recipe.locked?.includes('Quarry'));
-    expect(locked).toHaveLength(21);
-    expect(locked.filter((recipe) => recipe.locked?.includes('Quarry approaches'))).toHaveLength(8);
-    expect(locked.filter((recipe) => recipe.locked?.includes('Quarry Undercroft'))).toHaveLength(13);
+  it('opens the 21 Quarry and Undercroft rows now that their enemies exist', () => {
+    const quarry = CAP40_RECIPES.filter((recipe) => recipe.locked?.includes('Quarry'));
+    expect(quarry).toHaveLength(21);
+    expect(quarry.filter((recipe) => recipe.locked?.includes('Quarry approaches'))).toHaveLength(8);
+    expect(quarry.filter((recipe) => recipe.locked?.includes('Quarry Undercroft'))).toHaveLength(13);
+    for (const row of quarry) expect(RECIPES.find((recipe) => recipe.id === row.id)?.locked, row.id).toBeUndefined();
+    const dropped = new Set(ENEMIES.flatMap((enemy) => enemy.drops.map((drop) => drop.itemId)));
+    for (const id of ['mat.hide.serpent', 'mat.combat.serpent_fang', 'mat.combat.horn', 'enc.mat.undercroft_iron', 'enc.mat.slag_glass']) {
+      expect(dropped.has(id), id).toBe(true);
+    }
     const state = newGame(0);
-    state.owned.push('Smithing', 'Crafting');
+    state.owned.push('Smithing');
     state.xp.Smithing = XP_TABLE[40];
-    state.xp.Crafting = XP_TABLE[40];
     state.bank['mat.bar.iron'] = 10;
     state.bank['mat.binding.flax'] = 10;
-    state.bank['mat.combat.horn'] = 10;
     expect(startProduce(state, 'recipe.gear.melee.horn_hafted_mace')).toBe(false);
-    const view: View = {
-      tab: 'skill',
-      skill: 'Smithing',
-      filter: 'all',
-      selected: null,
-      area: 'Meadow verge',
-      style: null,
-      message: '',
-    };
-    const html = mainHtml(state, view, 0);
-    expect(html).toContain('Needs ram horn (Quarry approaches)');
-    expect(html).toContain('Needs Undercroft iron (Quarry Undercroft)');
-    expect(html).toContain('disabled');
+    state.bank['mat.combat.horn'] = 1;
+    expect(startProduce(state, 'recipe.gear.melee.horn_hafted_mace')).toBe(true);
+    stepCompletion(state);
+    expect(state.bank['gear.melee.horn_hafted_mace']).toBe(1);
+    expect(equip(state, 'gear.melee.horn_hafted_mace')).toBe(true);
   });
 
   it('keeps the mastery curve through 40 and carries on to 100', () => {

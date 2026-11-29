@@ -8,6 +8,7 @@ import {
   CAP100_TOOLS,
   addCap100Buildings,
   extendXpTable,
+  xpRate,
 } from './cap100';
 import { T310_SELLS } from './sells';
 import { SLICE_ITEMS, SLICE_RECIPES } from './slice';
@@ -40,8 +41,6 @@ export const XP_TABLE: readonly number[] = extendXpTable(XP_TABLE_40);
 export const LEVEL_CAP = 100;
 /** Cumulative XP for level 100. Past this, the action still produces items and coins. */
 export const XP_CAP = XP_TABLE[LEVEL_CAP];
-/** Fight styles and Hitpoints stop here until there are enemies past level 14 to train on. */
-export const COMBAT_LEVEL_CAP = 40;
 addCap100Buildings(XP_TABLE);
 
 /**
@@ -114,8 +113,8 @@ export function setLevelCapForTests(level: number | null): void {
 
 /** Highest level this skill can reach. */
 export function levelCapFor(skill: SkillId): number {
-  const cap = (COMBAT_SKILLS as readonly string[]).includes(skill) ? COMBAT_LEVEL_CAP : LEVEL_CAP;
-  return levelCapOverride == null ? cap : Math.min(cap, levelCapOverride);
+  void skill;
+  return levelCapOverride == null ? LEVEL_CAP : Math.min(LEVEL_CAP, levelCapOverride);
 }
 
 /** XP at which this skill stops gaining. */
@@ -127,11 +126,17 @@ export function isCombatStyle(skill: SkillId): skill is CombatStyle {
   return (COMBAT_STYLES as readonly string[]).includes(skill);
 }
 
+/** Encounter gear is `enc.gear.…`. It is worn in the same slots as ordinary gear. */
+function gearId(itemId: string): string {
+  return itemId.startsWith('enc.gear.') ? itemId.slice(4) : itemId;
+}
+
 /** Thrown weapons and bows occupy the weapon slot. A focus does too: it is one-handed, not the shield. */
 export function weaponFitsStyle(itemId: string, style: CombatStyle): boolean {
-  if (style === 'Ranged') return itemId.startsWith('gear.ranged.') || itemId.startsWith('ammo.thrown.');
-  if (style === 'Magic') return itemId.startsWith('gear.magic.');
-  return itemId.startsWith('gear.melee.');
+  const id = gearId(itemId);
+  if (style === 'Ranged') return id.startsWith('gear.ranged.') || id.startsWith('ammo.thrown.');
+  if (style === 'Magic') return id.startsWith('gear.magic.');
+  return id.startsWith('gear.melee.');
 }
 
 /** Demo arrows a bow may draw, highest tier first. Bolts and other arrow items are not in this list. */
@@ -259,8 +264,10 @@ export interface DropDef {
 export interface EnemyDef {
   id: string;
   name: string;
-  area: 'Meadow verge' | 'Woodland edge';
+  area: string;
   level: number;
+  /** Style XP for one kill. Hitpoints gets a fifth of it. */
+  xp: number;
   hp: number;
   maxHit: number;
   drops: DropDef[];
@@ -268,7 +275,6 @@ export interface EnemyDef {
   coins: { min: number; max: number } | null;
 }
 
-export const AREAS = ['Meadow verge', 'Woodland edge'] as const;
 
 function node(
   id: string,
@@ -501,7 +507,13 @@ export const RECIPES: RecipeDef[] = [
     outputs: row.outputs,
     oneTime: row.oneTime,
     rebuildFee: row.rebuildFee,
-    locked: row.id === 'recipe.food.salmon_wheat_ration' ? 'Needs wheat bread (coming later)' : row.locked,
+    // The Quarry rows were locked for want of an enemy to drop their materials. Those enemies now exist.
+    locked:
+      row.id === 'recipe.food.salmon_wheat_ration'
+        ? 'Needs wheat bread (coming later)'
+        : row.locked?.includes('Quarry')
+          ? undefined
+          : row.locked,
     requiresBuilding: row.requiresBuilding,
   })),
   ...CAP100_RECIPES.map((row): RecipeDef => ({
@@ -568,6 +580,8 @@ export const OFFLINE_CAP_MS = 8 * 60 * 60 * 1000;
 
 export const STYLE_XP_PER_KILL = 120;
 export const HITPOINTS_XP_PER_KILL = 24;
+/** Hitpoints XP as a share of the style XP of a kill. 24 of 120. */
+export const HITPOINTS_XP_SHARE = HITPOINTS_XP_PER_KILL / STYLE_XP_PER_KILL;
 
 export function enemyMaxHp(level: number): number {
   return COMBAT_HP_SCALE * 5 * (level + 2);
@@ -682,8 +696,20 @@ function enemy(
   drops: DropDef[],
   coins: EnemyDef['coins'],
 ): EnemyDef {
-  return { id, name, area, level, hp: enemyMaxHp(level), maxHit: enemyMaxHit(level), drops, coins };
+  return { id, name, area, level, xp: killXp(level), hp: enemyMaxHp(level), maxHit: enemyMaxHit(level), drops, coins };
 }
+
+/**
+ * Style XP for a kill. 120 through level 19, the shipped figure. Above that it rises with the same
+ * 20-level XP-rate steps the gathering nodes use, so a level-100 kill pays 969.
+ */
+export function killXp(level: number): number {
+  if (level < 20) return STYLE_XP_PER_KILL;
+  const rate = level < 40 ? 23.2 : xpRate(level);
+  return Math.round((STYLE_XP_PER_KILL * rate) / 16.1);
+}
+
+const drop = (itemId: string, num: number, den: number, qty = 1): DropDef => ({ itemId, num, den, qty });
 
 export const ENEMIES: EnemyDef[] = [
   enemy('meadow.hare', 'Burrowing hare', 'Meadow verge', 1, [
@@ -739,6 +765,80 @@ export const ENEMIES: EnemyDef[] = [
     { itemId: 'mat.hide.basic', num: 1, den: 3, qty: 1 },
     { itemId: 'mat.meat.boar', num: 1, den: 2, qty: 1 },
   ], { min: 3, max: 9 }),
+
+  // Quarry approaches, 16–30. These are the sources the locked serpent, horn and salve recipes were waiting for.
+  enemy('quarry.lizard', 'Scree lizard', 'Quarry approaches', 16, [
+    drop('mat.hide.lizard', 1, 3), drop('mat.bone.ordinary', 1, 4),
+  ], null),
+  enemy('quarry.toad', 'Spore toad', 'Quarry approaches', 18, [
+    drop('mat.combat.toad_spore_sac', 1, 8), drop('mat.fungi.mushroom', 1, 4, 6),
+  ], null),
+  enemy('quarry.shellback', 'Quarry shellback', 'Quarry approaches', 20, [
+    drop('mat.combat.shellback_scute', 1, 8), drop('mat.meat.tortoise', 1, 2), drop('mat.stone.limestone', 1, 4, 6),
+  ], null),
+  enemy('quarry.leech', 'Pool leech', 'Quarry approaches', 22, [
+    drop('mat.gland.leech', 1, 3), drop('mat.plant.cattail', 1, 4, 4),
+  ], null),
+  enemy('quarry.ram', 'Crag ram', 'Quarry approaches', 25, [
+    drop('mat.meat.mutton', 1, 2), drop('mat.combat.horn', 1, 8), drop('mat.bone.ordinary', 1, 4),
+  ], null),
+  enemy('quarry.stalker', 'Ledge stalker', 'Quarry approaches', 27, [
+    drop('mat.combat.stalker_fang', 1, 8), drop('mat.hide.thick', 1, 3),
+  ], { min: 4, max: 10 }),
+  enemy('quarry.serpent', 'Quarry serpent', 'Quarry approaches', 30, [
+    drop('mat.hide.serpent', 1, 3), drop('mat.combat.serpent_fang', 1, 8), drop('mat.gem.jade', 1, 4, 2),
+  ], { min: 6, max: 14 }),
+
+  // Quarry Undercroft, 32–50. Undercroft iron and slag glass come from here.
+  enemy('under.bat', 'Lamp bat', 'Quarry Undercroft', 32, [
+    drop('mat.fuel.charcoal', 1, 4, 8), drop('mat.bone.ordinary', 1, 4),
+  ], null),
+  enemy('under.crawler', 'Slag crawler', 'Quarry Undercroft', 36, [
+    drop('enc.mat.slag_glass', 1, 16), drop('mat.ore.iron', 1, 4, 6),
+  ], null),
+  enemy('under.miner', 'Hollow miner', 'Quarry Undercroft', 40, [
+    drop('enc.mat.undercroft_iron', 1, 16), drop('mat.fuel.coal', 1, 4, 4), drop('mat.crystal.quartz', 1, 4, 2),
+  ], { min: 8, max: 18 }),
+  enemy('under.golem', 'Rubble golem', 'Quarry Undercroft', 45, [
+    drop('enc.mat.undercroft_iron', 1, 8), drop('mat.gem.garnet', 1, 4, 2), drop('mat.ore.silver', 1, 4, 4),
+  ], null),
+  enemy('under.warden', 'Undercroft warden', 'Quarry Undercroft', 50, [
+    drop('enc.mat.undercroft_iron', 1, 3), drop('enc.mat.slag_glass', 1, 8), drop('mat.ore.blackiron', 1, 4, 4),
+  ], { min: 20, max: 40 }),
+
+  // High moor, 52–75.
+  enemy('moor.grouse', 'Moor grouse', 'High moor', 52, [
+    drop('mat.herb.heather', 1, 4, 6), drop('mat.seed.barley', 1, 4, 4),
+  ], null),
+  enemy('moor.wolf', 'Heath wolf', 'High moor', 58, [
+    drop('mat.hide.thick', 1, 3, 2), drop('mat.bone.ordinary', 1, 4, 2),
+  ], null),
+  enemy('moor.wight', 'Cairn wight', 'High moor', 64, [
+    drop('mat.relic.tarnished_coins', 1, 4, 3), drop('mat.gem.amethyst', 1, 8),
+  ], { min: 25, max: 50 }),
+  enemy('moor.stag', 'Frost stag', 'High moor', 70, [
+    drop('mat.relic.carved_antler', 1, 8), drop('mat.fungi.frostcap', 1, 4, 4), drop('mat.meat.mutton', 1, 2, 2),
+  ], null),
+  enemy('moor.giant', 'Peat giant', 'High moor', 75, [
+    drop('mat.ore.cobalt', 1, 3, 4), drop('mat.gem.sapphire', 1, 8), drop('mat.wood.ironwood', 1, 4, 4),
+  ], { min: 40, max: 80 }),
+
+  // Ember hollow, 78–100.
+  enemy('hollow.moth', 'Cinder moth', 'Ember hollow', 78, [
+    drop('mat.herb.cinderbloom', 1, 4, 4), drop('mat.reagent.glowmoss', 1, 8, 2),
+  ], null),
+  enemy('hollow.hound', 'Ash hound', 'Ember hollow', 84, [
+    drop('mat.herb.ashroot', 1, 8, 2), drop('mat.hide.thick', 1, 3, 3), drop('mat.ore.skyiron', 1, 4, 3),
+  ], null),
+  enemy('hollow.imp', 'Kiln imp', 'Ember hollow', 90, [
+    drop('mat.relic.ember_shard', 1, 4, 2), drop('mat.fuel.coal', 1, 4, 10),
+  ], { min: 60, max: 120 }),
+  enemy('hollow.drake', 'Ember drake', 'Ember hollow', 95, [
+    drop('mat.gem.ember_opal', 1, 8), drop('mat.ore.emberstone', 1, 4, 3), drop('mat.fruit.emberfruit', 1, 4, 4),
+  ], null),
+  enemy('hollow.guardian', 'Grove-heart guardian', 'Ember hollow', 100, [
+    drop('mat.crystal.heartstone', 1, 8), drop('mat.seed.heartbloom', 1, 4, 2), drop('mat.wood.heartwood', 1, 4, 4),
+  ], { min: 100, max: 200 }),
 ];
 
 export const ENEMY_BY_ID: Record<string, EnemyDef> = Object.fromEntries(ENEMIES.map((e) => [e.id, e]));
@@ -748,55 +848,87 @@ export const MEADOW_LADDER = ['meadow.hare', 'meadow.rat', 'meadow.ram', 'meadow
 /** Woodland edge, in unlock order. Fox is the first fightable rung once the area is open. */
 export const WOODLAND_LADDER = ['wood.fox', 'wood.jay', 'wood.tortoise', 'wood.grub', 'wood.boar', 'wood.poacher'] as const;
 export const RUNG_KILLS = 12;
-/** Locked future-area node. It is not an enemy and has no fight. */
-export const TEASER_AREA = '???' as const;
-export const TEASER_COPY = 'Kill the Hedge poacher to open ??? (coming later)';
+
+export interface AreaDef {
+  name: string;
+  /** Enemy ids in unlock order. The last one is the boss. */
+  ladder: readonly string[];
+}
+
+const laterLadder = (area: string): string[] => ENEMIES.filter((row) => row.area === area).map((row) => row.id);
+
+/**
+ * Areas in order. One kill of an area's boss opens the next area and every rung of the one it was in.
+ * Inside an area, twelve kills of a rung open the next rung.
+ */
+export const AREA_DEFS: readonly AreaDef[] = [
+  { name: 'Meadow verge', ladder: MEADOW_LADDER },
+  { name: 'Woodland edge', ladder: WOODLAND_LADDER },
+  { name: 'Quarry approaches', ladder: laterLadder('Quarry approaches') },
+  { name: 'Quarry Undercroft', ladder: laterLadder('Quarry Undercroft') },
+  { name: 'High moor', ladder: laterLadder('High moor') },
+  { name: 'Ember hollow', ladder: laterLadder('Ember hollow') },
+];
+export const AREAS: readonly string[] = AREA_DEFS.map((area) => area.name);
+
+export function areaDef(name: string): AreaDef | undefined {
+  return AREA_DEFS.find((area) => area.name === name);
+}
+
+/** The boss whose first kill opens this area. Null for the first area. */
+export function areaGate(name: string): EnemyDef | null {
+  const index = AREA_DEFS.findIndex((area) => area.name === name);
+  if (index <= 0) return null;
+  const before = AREA_DEFS[index - 1].ladder;
+  return ENEMY_BY_ID[before[before.length - 1]] ?? null;
+}
+
+/** Open once the area before it has lost its boss, or once anything in this area has been killed. */
+export function areaOpen(kills: Record<string, number>, name: string): boolean {
+  const area = areaDef(name);
+  if (!area) return false;
+  const gate = areaGate(name);
+  if (!gate || (kills[gate.id] ?? 0) >= 1) return true;
+  return area.ladder.some((id) => (kills[id] ?? 0) >= 1);
+}
 
 /** Beetle kills, or any Woodland kill, open Woodland edge and the whole Meadow ladder. */
 export function woodlandOpen(kills: Record<string, number>): boolean {
-  if ((kills['meadow.beetle'] ?? 0) >= 1) return true;
-  return ENEMIES.some((enemy) => enemy.area === 'Woodland edge' && (kills[enemy.id] ?? 0) >= 1);
+  return areaOpen(kills, 'Woodland edge');
 }
 
-/** A completed Hedge poacher kill unlocks every Woodland rung and the future-area teaser. */
-export function teaserOpen(kills: Record<string, number>): boolean {
-  return (kills['wood.poacher'] ?? 0) >= 1;
+/** A completed Hedge poacher kill unlocks every Woodland rung and opens Quarry approaches. */
+export function quarryOpen(kills: Record<string, number>): boolean {
+  return areaOpen(kills, 'Quarry approaches');
 }
 
 export function enemyUnlocked(kills: Record<string, number>, id: string): boolean {
   const enemy = ENEMY_BY_ID[id];
-  if (!enemy) return false;
-  if (enemy.area === 'Woodland edge') {
-    if (!woodlandOpen(kills)) return false;
-    if (teaserOpen(kills)) return true;
-    const index = WOODLAND_LADDER.indexOf(id as (typeof WOODLAND_LADDER)[number]);
-    if (index <= 0) return index === 0;
-    return (kills[WOODLAND_LADDER[index - 1]] ?? 0) >= RUNG_KILLS;
-  }
-  if (woodlandOpen(kills)) return true;
-  const index = MEADOW_LADDER.indexOf(id as (typeof MEADOW_LADDER)[number]);
-  if (index <= 0) return index === 0;
-  return (kills[MEADOW_LADDER[index - 1]] ?? 0) >= RUNG_KILLS;
+  const index = enemy ? AREA_DEFS.findIndex((area) => area.name === enemy.area) : -1;
+  if (!enemy || index < 0) return false;
+  if (!areaOpen(kills, enemy.area)) return false;
+  const next = AREA_DEFS[index + 1];
+  if (next && areaOpen(kills, next.name)) return true;
+  const ladder = AREA_DEFS[index].ladder;
+  const rung = ladder.indexOf(id);
+  if (rung <= 0) return rung === 0;
+  return (kills[ladder[rung - 1]] ?? 0) >= RUNG_KILLS;
 }
 
 function rungPlural(name: string): string {
   const lower = name.toLowerCase();
-  return lower.endsWith('fox') ? `${lower}es` : `${lower}s`;
+  if (lower.endsWith('fox') || lower.endsWith('leech')) return `${lower}es`;
+  return lower.endsWith('s') ? lower : `${lower}s`;
 }
 
 /** Copy for a locked rung. Null when the enemy can be fought. */
 export function lockLine(kills: Record<string, number>, id: string): string | null {
   if (enemyUnlocked(kills, id)) return null;
   const enemy = ENEMY_BY_ID[id];
-  if (!enemy) return null;
-  if (enemy.area === 'Woodland edge') {
-    if (!woodlandOpen(kills)) return 'Kill the Thorn beetle to open Woodland edge.';
-    const index = WOODLAND_LADDER.indexOf(id as (typeof WOODLAND_LADDER)[number]);
-    const previous = ENEMY_BY_ID[WOODLAND_LADDER[index - 1]];
-    const have = kills[previous.id] ?? 0;
-    return `Kill 12 ${rungPlural(previous.name)} to unlock (${have}/${RUNG_KILLS})`;
-  }
-  const previous = ENEMY_BY_ID[MEADOW_LADDER[MEADOW_LADDER.indexOf(id as (typeof MEADOW_LADDER)[number]) - 1]];
+  const area = enemy ? areaDef(enemy.area) : undefined;
+  if (!enemy || !area) return null;
+  if (!areaOpen(kills, area.name)) return `Kill the ${areaGate(area.name)?.name} to open ${area.name}.`;
+  const previous = ENEMY_BY_ID[area.ladder[area.ladder.indexOf(id) - 1]];
   const have = kills[previous.id] ?? 0;
   return `Kill 12 ${rungPlural(previous.name)} to unlock (${have}/${RUNG_KILLS})`;
 }
@@ -961,6 +1093,14 @@ function addItems(): void {
     'gear.shield.serpent_targe': { acc: 0, pow: 0, grd: 5 },
     'gear.armour.serpent_jerkin': { acc: 0, pow: 0, grd: 6 },
     'gear.melee.horn_hafted_mace': { acc: 0, pow: 10, grd: 0 },
+    // Undercroft gear sits between steel (10 / 9) and blackiron (14 / 12).
+    'enc.gear.melee.quarry_undercroft_blade': { acc: 12, pow: 12, grd: 0 },
+    'enc.gear.ranged.quarry_undercroft_bow': { acc: 12, pow: 12, grd: 0 },
+    'enc.gear.ranged.quarry_undercroft_crossbow': { acc: 10, pow: 14, grd: 0 },
+    'enc.gear.magic.quarry_undercroft_focus': { acc: 12, pow: 12, grd: 0 },
+    'enc.gear.magic.quarry_undercroft_staff': { acc: 11, pow: 13, grd: 0 },
+    'enc.gear.armour.quarry_undercroft_cuirass': { acc: 0, pow: 0, grd: 11 },
+    'enc.gear.shield.quarry_undercroft_shield': { acc: 0, pow: 0, grd: 5 },
   };
   for (const [id, stats] of Object.entries(gearStats)) {
     if (ITEMS[id]) Object.assign(ITEMS[id], stats);
@@ -1161,12 +1301,13 @@ export function gearLocked(itemId: string): boolean {
 }
 
 export function equipSlotFor(itemId: string): EquipSlot | null {
-  if (itemId.startsWith('gear.melee.')) return 'weapon';
-  if (itemId.startsWith('gear.ranged.')) return 'weapon';
-  if (itemId.startsWith('gear.magic.')) return 'weapon';
-  if (itemId.startsWith('ammo.thrown.')) return 'weapon';
-  if (itemId.startsWith('gear.shield.')) return 'shield';
-  if (itemId.startsWith('gear.armour.')) return 'body';
+  const id = gearId(itemId);
+  if (id.startsWith('gear.melee.')) return 'weapon';
+  if (id.startsWith('gear.ranged.')) return 'weapon';
+  if (id.startsWith('gear.magic.')) return 'weapon';
+  if (id.startsWith('ammo.thrown.')) return 'weapon';
+  if (id.startsWith('gear.shield.')) return 'shield';
+  if (id.startsWith('gear.armour.')) return 'body';
   return null;
 }
 

@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   ENEMY_BY_ID,
   ITEMS,
-  TEASER_AREA,
-  TEASER_COPY,
   XP_TABLE,
   enemyUnlocked,
   expectedCoinValue,
@@ -14,7 +12,7 @@ import {
   playerHitChance,
   playerMaxHp,
   skillPrice,
-  teaserOpen,
+  quarryOpen,
 } from '../src/content';
 import {
   buySkill,
@@ -51,7 +49,7 @@ function combatView(area: View['area'], selected: string, combatScreen?: CombatS
     area,
     style: 'Strength',
     message: '',
-    combatScreen: combatScreen ?? (area === '???' ? 'teaser' : 'ladder'),
+    combatScreen: combatScreen ?? 'ladder',
   };
 }
 
@@ -116,7 +114,7 @@ describe('check 27 woodland ladder', () => {
       expect(enemyUnlocked(state.enemyKills, id), id).toBe(false);
       expect(startCombat(state, id, 'Strength'), id).toBe(false);
     }
-    expect(teaserOpen(state.enemyKills)).toBe(false);
+    expect(quarryOpen(state.enemyKills)).toBe(false);
     const wood = mainHtml(state, combatView('Woodland edge', 'wood.fox'), 0);
     expect(wood).toContain('Kill 12 forest foxes to unlock (0/12)');
     expect(wood).toContain('data-fight="wood.fox"');
@@ -125,13 +123,10 @@ describe('check 27 woodland ladder', () => {
     expect(jay).toContain('data-fight="wood.jay" disabled');
     expect(jay).toContain('Kill 12 forest foxes to unlock (0/12)');
     const areas = mainHtml(state, combatView('Meadow verge', 'wood.fox', 'areas'), 0);
-    expect(areas).toContain(TEASER_COPY);
-    expect(areas).not.toContain(`data-open-area="${TEASER_AREA}"`);
-    const early = mainHtml(state, combatView(TEASER_AREA, 'wood.fox'), 0);
-    expect(early).toContain(TEASER_COPY);
-    expect(early).toContain('disabled>Fight</button>');
-    expect(early).not.toContain('data-fight');
-    expect(early).not.toContain('data-enemy');
+    expect(areas).toContain('Kill the Hedge poacher to open Quarry approaches.');
+    const early = mainHtml(state, combatView('Quarry approaches', 'wood.fox'), 0);
+    expect(early).toContain('Kill the Hedge poacher to open Quarry approaches.');
+    expect(early).not.toMatch(/data-fight="quarry\.[a-z]+">/);
     expect(startCombat(state, 'meadow.hare', 'Strength')).toBe(true);
   });
 
@@ -164,20 +159,18 @@ describe('check 27 woodland ladder', () => {
       expect(enemyUnlocked(state.enemyKills, next)).toBe(true);
       expect(startCombat(state, rungs[index + 2] ?? next, 'Strength')).toBe(index + 2 >= rungs.length);
     }
-    expect(teaserOpen(state.enemyKills)).toBe(false);
+    expect(quarryOpen(state.enemyKills)).toBe(false);
     startCombat(state, 'wood.poacher', 'Strength');
     stepCompletion(state);
     expect(state.enemyKills['wood.poacher']).toBe(1);
-    expect(teaserOpen(state.enemyKills)).toBe(true);
+    expect(quarryOpen(state.enemyKills)).toBe(true);
     for (const id of rungs) expect(enemyUnlocked(state.enemyKills, id), id).toBe(true);
-    const teaser = mainHtml(state, combatView(TEASER_AREA, 'wood.poacher'), 0);
-    expect(teaser).toContain('??? — coming later');
-    expect(teaser).not.toContain(TEASER_COPY);
-    const areas = mainHtml(state, combatView('Meadow verge', 'wood.poacher', 'areas'), 0);
-    expect(areas).toContain(`data-open-area="${TEASER_AREA}"`);
-    expect(teaser).toContain('disabled>Fight</button>');
-    expect(teaser).not.toContain('data-fight');
-    expect(teaser).not.toContain('data-enemy');
+    const quarry = mainHtml(state, combatView('Quarry approaches', 'wood.poacher'), 0);
+    expect(quarry).not.toContain('Kill the Hedge poacher');
+    expect(quarry).toContain('data-fight="quarry.lizard"');
+    expect(quarry).not.toContain('data-fight="quarry.lizard" disabled');
+    expect(quarry).toContain('data-fight="quarry.toad" disabled');
+    expect(startCombat(state, 'quarry.toad', 'Strength')).toBe(false);
   });
 
   it('keeps the running activity when a rung unlocks', () => {
@@ -206,7 +199,7 @@ describe('check 28 save migration', () => {
     expect(format2?.enemyKills['meadow.beetle']).toBe(619);
     expect(enemyUnlocked(format2!.enemyKills, 'wood.fox')).toBe(true);
     expect(enemyUnlocked(format2!.enemyKills, 'wood.jay')).toBe(false);
-    expect(teaserOpen(format2!.enemyKills)).toBe(false);
+    expect(quarryOpen(format2!.enemyKills)).toBe(false);
     for (const id of ['meadow.hare', 'meadow.rat', 'meadow.ram', 'meadow.moss', 'meadow.beetle']) {
       expect(enemyUnlocked(format2!.enemyKills, id), id).toBe(true);
     }
@@ -233,7 +226,7 @@ describe('check 28 save migration', () => {
     expect(beetleOnly?.buildings).toEqual({});
     expect(enemyUnlocked(beetleOnly!.enemyKills, 'wood.fox')).toBe(true);
     expect(enemyUnlocked(beetleOnly!.enemyKills, 'wood.jay')).toBe(false);
-    expect(teaserOpen(beetleOnly!.enemyKills)).toBe(false);
+    expect(quarryOpen(beetleOnly!.enemyKills)).toBe(false);
 
     const foxRung = deserialize(JSON.stringify({ ...baseSave(3, {}), enemyKills: { 'meadow.beetle': 1, 'wood.fox': 8 } }));
     expect(enemyUnlocked(foxRung!.enemyKills, 'wood.jay')).toBe(false);
@@ -246,12 +239,12 @@ describe('check 28 save migration', () => {
     for (const id of ['wood.fox', 'wood.jay', 'wood.tortoise', 'wood.grub', 'wood.boar', 'wood.poacher', 'meadow.rat']) {
       expect(enemyUnlocked(poacherKill!.enemyKills, id), id).toBe(true);
     }
-    expect(teaserOpen(poacherKill!.enemyKills)).toBe(true);
+    expect(quarryOpen(poacherKill!.enemyKills)).toBe(true);
 
     const derivedPoacher = deserialize(JSON.stringify(baseSave(2, { 'wood.poacher': ENEMY_MASTERY_XP })));
     expect(derivedPoacher?.enemyKills['wood.poacher']).toBe(1);
     expect(derivedPoacher?.buildings).toEqual({});
-    expect(teaserOpen(derivedPoacher!.enemyKills)).toBe(true);
+    expect(quarryOpen(derivedPoacher!.enemyKills)).toBe(true);
     expect(enemyUnlocked(derivedPoacher!.enemyKills, 'wood.jay')).toBe(true);
     expect(enemyUnlocked(derivedPoacher!.enemyKills, 'meadow.hare')).toBe(true);
 

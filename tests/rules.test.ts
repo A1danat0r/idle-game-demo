@@ -213,7 +213,8 @@ describe('actions', () => {
     expect(NODES.filter((node) => node.skill === 'Exploration' && node.level <= 40)).toHaveLength(2);
     expect(RECIPES.filter((recipe) => recipe.skill === 'Cooking' && recipe.level <= 30 && !recipe.comingLater)).toHaveLength(13);
     expect(RECIPES.filter((recipe) => recipe.skill === 'Smithing' && recipe.level <= 30 && !recipe.id.includes('sickle'))).toHaveLength(28);
-    expect(ENEMIES).toHaveLength(11);
+    expect(ENEMIES.filter((enemy) => enemy.level <= 14)).toHaveLength(11);
+    expect(ENEMIES).toHaveLength(33);
     expect(TABLE).toHaveLength(56);
   });
 

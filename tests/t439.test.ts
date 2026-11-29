@@ -1,4 +1,5 @@
 import { CAP100_ITEMS, CAP100_RECIPES } from '../src/cap100';
+import { CAP40_RECIPES } from '../src/cap40';
 import { describe, expect, it } from 'vitest';
 import {
   ITEMS,
@@ -126,6 +127,7 @@ function memory(initial: string): StorageLike {
   };
 }
 
+const CAP40_LOCKS = new Map(CAP40_RECIPES.filter((recipe) => recipe.locked).map((recipe) => [recipe.id, recipe.locked]));
 const CAP100_RECIPE_IDS = new Set(CAP100_RECIPES.map((recipe) => recipe.id));
 const CAP100_ITEM_IDS = new Set(CAP100_ITEMS.map((item) => item.id));
 
@@ -403,7 +405,8 @@ describe('Trout-and-mushroom meal and Fitting appraisal', () => {
       xp: recipe.xp,
       inputs: recipe.inputs,
       outputs: recipe.outputs,
-      locked: recipe.id === FITTING ? null : (recipe.locked ?? null),
+      // The catalogue's own lock text, so opening the Quarry rows does not move this hash.
+      locked: recipe.id === FITTING ? null : (CAP40_LOCKS.get(recipe.id) ?? recipe.locked ?? null),
       comingLater: recipe.comingLater ?? false,
       oneTime: recipe.oneTime ?? false,
       rebuildFee: recipe.rebuildFee ?? null,

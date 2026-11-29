@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ENEMIES } from '../src/content';
 import { newGame } from '../src/engine';
-import { ENEMY_SPRITES, enemyFigure, playerFigure } from '../src/sprites';
+import { ENEMY_LOOKS, ENEMY_SPRITES, enemyFigure, playerFigure } from '../src/sprites';
 import { devToolsEnabled, devToolsRequested } from '../src/provisional';
 import { mainHtml, type View } from '../src/ui';
 
@@ -54,7 +54,8 @@ describe('skills order and enemy placeholders', () => {
     const figures = ENEMIES.map((enemy) => enemyFigure(enemy.id));
     expect(new Set(figures).size).toBe(ENEMIES.length);
     for (const enemy of ENEMIES) {
-      expect(ENEMY_SPRITES[enemy.id], enemy.id).toBeTruthy();
+      // The four later areas use a recoloured stand-in until they are drawn.
+      expect(ENEMY_SPRITES[enemy.id] ?? ENEMY_LOOKS[enemy.id], enemy.id).toBeTruthy();
       const figure = enemyFigure(enemy.id);
       expect(figure).toContain(`data-art="${enemy.id}"`);
       expect(figure).toContain('image-rendering:pixelated');
