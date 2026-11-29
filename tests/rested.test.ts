@@ -77,8 +77,10 @@ describe('rested XP', () => {
     expect(restedFor(rested, 'Woodcutting', MAPLE)).toBe(true);
     expect(restedFor(rested, 'Woodcutting', PINE)).toBe(false);
     startGather(rested, MAPLE);
+    // Read before the chop: Momentum makes the next one shorter.
+    const spent = actionDurationMs(rested, MAPLE);
     expect(oneOnlineAction(rested)).toBeCloseTo(baseXp * 2, 6);
-    expect(restedMs(rested, 'Woodcutting')).toBeCloseTo(10 * 60_000 - actionDurationMs(rested, MAPLE), 6);
+    expect(restedMs(rested, 'Woodcutting')).toBeCloseTo(10 * 60_000 - spent, 6);
   });
 
   it('does not double the first node ever worked in a skill', () => {

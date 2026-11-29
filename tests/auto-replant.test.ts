@@ -270,7 +270,7 @@ describe('farming auto-replant', () => {
     expect(withoutOutputDoubles(() => advanceOpenTab(state, 500, 5_000, notes))).toBeNull();
     expect(notes).toEqual([
       { kind: 'toast', text: 'Fields harvested: Flax fibre ×14,400 · replanted 8' },
-      { kind: 'toast', text: 'Farming reached Lv 40' },
+      { kind: 'toast', text: 'Farming reached Lv 47' },
       { kind: 'toast', text: 'Flax fibre mastery 10: sell value +5%' },
       { kind: 'toast', text: 'Flax fibre mastery 20: actions 5% faster' },
       { kind: 'toast', text: 'Flax fibre mastery 30: +5% XP' },

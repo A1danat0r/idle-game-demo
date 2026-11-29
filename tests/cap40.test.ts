@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { CAP100_RECIPES } from '../src/cap100';
 import { CAP40_NODES, CAP40_RECIPES } from '../src/cap40';
 import {
   ITEMS,
-  LEVEL_CAP,
   NODES,
   RECIPES,
-  XP_CAP,
   XP_TABLE,
+  setLevelCapForTests,
 } from '../src/content';
 import { addXp, equip, newGame, startProduce, stepCompletion } from '../src/engine';
 import { MASTERY_CAP, masteryLevel, masteryThreshold } from '../src/mastery';
 import { mainHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
+const XP_CAP = XP_TABLE[40];
+const LEVEL_CAP = 40;
+
+const CAP100_IDS = new Set(CAP100_RECIPES.map((recipe) => recipe.id));
 
 describe('demo skill cap 40', () => {
   it('stops skill XP at level 40 and keeps paying items', () => {
@@ -33,8 +40,8 @@ describe('demo skill cap 40', () => {
     expect(CAP40_NODES).toHaveLength(16);
     expect(CAP40_RECIPES).toHaveLength(76);
     expect(CAP40_NODES.length + CAP40_RECIPES.length).toBe(92);
-    expect(NODES).toHaveLength(50);
-    expect(RECIPES.filter((recipe) => !recipe.comingLater)).toHaveLength(40 + 131 + 76 + 2 - 6 + 4 + 1);
+    expect(NODES.filter((node) => node.level <= 40)).toHaveLength(50);
+    expect(RECIPES.filter((recipe) => !recipe.comingLater && !CAP100_IDS.has(recipe.id))).toHaveLength(40 + 131 + 76 + 2 - 6 + 4 + 1);
     for (const [id, seconds, xp, cost] of [
       ['mat.fish.eel', 4.6, 107, 6750],
       ['mat.crystal.quartz', 4.2, 98, 6750],
@@ -99,12 +106,13 @@ describe('demo skill cap 40', () => {
     expect(html).toContain('disabled');
   });
 
-  it('shows mastery up to 40 and keeps MXP past 114,027', () => {
-    expect(MASTERY_CAP).toBe(40);
+  it('keeps the mastery curve through 40 and carries on to 100', () => {
+    expect(MASTERY_CAP).toBe(100);
     expect(masteryThreshold(31)).toBe(67472);
     expect(masteryThreshold(40)).toBe(114027);
     expect(masteryLevel(114027)).toBe(40);
     expect(masteryLevel(114028)).toBe(40);
+    expect(masteryLevel(masteryThreshold(41))).toBe(41);
     const state = newGame(0);
     state.mastery['mat.wood.pine'] = 114027;
     state.activity = { kind: 'gather', nodeId: 'mat.wood.pine' };

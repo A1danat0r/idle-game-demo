@@ -1,12 +1,13 @@
+import { CAP100_ITEMS, CAP100_RECIPES } from '../src/cap100';
 import { describe, expect, it } from 'vitest';
 import {
   ITEMS,
   NODES,
   RECIPES,
-  XP_CAP,
   XP_TABLE,
   countedName,
   itemName,
+  setLevelCapForTests,
 } from '../src/content';
 import {
   EXPEDITION_MS,
@@ -32,6 +33,10 @@ import {
   type StorageLike,
 } from '../src/engine';
 import { mainHtml, reportHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
+const XP_CAP = XP_TABLE[40];
 
 const MEAL = 'food.trout_mushroom_meal';
 const RECIPE = 'recipe.food.trout_mushroom_meal';
@@ -120,6 +125,9 @@ function memory(initial: string): StorageLike {
     },
   };
 }
+
+const CAP100_RECIPE_IDS = new Set(CAP100_RECIPES.map((recipe) => recipe.id));
+const CAP100_ITEM_IDS = new Set(CAP100_ITEMS.map((item) => item.id));
 
 describe('Trout-and-mushroom meal and Fitting appraisal', () => {
   it('T1 locks the cooking row at 19 and opens it at 20', () => {
@@ -362,7 +370,7 @@ describe('Trout-and-mushroom meal and Fitting appraisal', () => {
     expect(nodes).toHaveLength(18);
     expect(recipes).toHaveLength(132);
     expect(nodes.length + recipes.length).toBe(150);
-    expect(RECIPES).toHaveLength(249);
+    expect(RECIPES.filter((recipe) => !CAP100_RECIPE_IDS.has(recipe.id))).toHaveLength(249);
     expect(RECIPES.filter((recipe) => recipe.level <= 40 && !recipe.comingLater)).toHaveLength(40 + 131 + 76 + 2 - 6 + 4 + 1);
     expect(RECIPES.filter((recipe) => recipe.skill === 'Cooking' && recipe.level <= 30 && !recipe.comingLater)).toHaveLength(13);
   });
@@ -386,7 +394,8 @@ describe('Trout-and-mushroom meal and Fitting appraisal', () => {
     expect(fitting?.locked).toBeUndefined();
     expect(fitting?.comingLater).toBeUndefined();
 
-    const rest = RECIPES.filter((recipe) => recipe.id !== RECIPE).map((recipe) => ({
+    // Levels 41–100 are left out, so this hash still proves every 1–40 row, sell and heal is where it was.
+    const rest = RECIPES.filter((recipe) => recipe.id !== RECIPE && !CAP100_RECIPE_IDS.has(recipe.id)).map((recipe) => ({
       id: recipe.id,
       skill: recipe.skill,
       level: recipe.level,
@@ -402,9 +411,10 @@ describe('Trout-and-mushroom meal and Fitting appraisal', () => {
       requiresBuilding: recipe.requiresBuilding ?? null,
     }));
     const sells = Object.entries(ITEMS)
+      .filter(([id]) => !CAP100_ITEM_IDS.has(id))
       .map(([id, item]) => [id, id === MEAL ? null : item.sell, item.heal ?? null, item.name])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    const nodes = NODES.map((node) => [node.id, node.seconds, node.xp, node.level, node.cost]);
+    const nodes = NODES.filter((node) => !CAP100_ITEM_IDS.has(node.id)).map((node) => [node.id, node.seconds, node.xp, node.level, node.cost]);
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify({ rest, sells, nodes })));
     const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
     expect(hash).toBe('e5da6cbfc31d771a75ded96bc205b7bb90e5d6ba24f66ebc455f7065e4df02c1');

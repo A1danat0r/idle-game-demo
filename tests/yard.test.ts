@@ -190,11 +190,13 @@ describe('construction yard', () => {
     expect(dismantleBuilding(state, PINE)).toBe(false);
   });
 
-  it('labels later tiles with their gate and keeps Coming later on the five that never open', () => {
+  it('labels later tiles with their gate and keeps Coming later on the one that never opens', () => {
     const closed = (level: number) => landScreen(builder(level));
     for (const level of [35, 40]) {
       const land = closed(level);
-      expect(land.match(/Coming later/g)).toHaveLength(5);
+      expect(land.match(/Coming later/g)).toHaveLength(1);
+      expect(land).toContain('Construction 50');
+      expect(land).toContain('Construction 95');
       expect(land).not.toContain('Construction 15');
       expect(land).not.toContain('Construction 25');
       expect(land).not.toContain('Construction 35');
@@ -265,11 +267,11 @@ describe('construction yard', () => {
   it('leaves the official routes on the falloff autoplay figures', () => {
     const route = runReferenceRoute({ seed: 1, expectedLoot: true });
     expect(route.purchases.map((event) => event.skill)).not.toContain('Construction');
-    expect(route.elapsedHours).toBe(30.45);
+    expect(route.elapsedHours).toBe(30.31);
     expect(routeNeed(route)).toBe(41_878);
     expect(route.state.buildings[PINE]).toBeUndefined();
     const meadow = runReferenceRoute({ seed: 1, expectedLoot: true, meadowGrind: true });
-    expect(meadow.elapsedHours).toBe(30.45);
+    expect(meadow.elapsedHours).toBe(30.31);
     expect(routeNeed(meadow)).toBe(41_878);
     expect(XP_TABLE[40]).toBe(220234);
   });

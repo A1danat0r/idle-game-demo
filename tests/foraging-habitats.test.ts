@@ -5,8 +5,8 @@ import {
   NODE_BY_ID,
   NODES,
   TOOL_TIME_FACTOR,
-  XP_CAP,
   XP_TABLE,
+  setLevelCapForTests,
 } from '../src/content';
 import {
   buyNode,
@@ -27,6 +27,10 @@ import {
 import { activityNextLine } from '../src/milestones';
 import { globalXpBonus, masteryThreshold, sellMultiplier } from '../src/mastery';
 import { mainHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
+const XP_CAP = XP_TABLE[40];
 
 const HOUR = 3_600_000;
 
@@ -84,8 +88,10 @@ describe('foraging habitats', () => {
       }
     }
     const foraging = NODES.filter((node) => node.skill === 'Foraging');
-    expect(foraging).toHaveLength(22);
-    expect(seen.size).toBe(22);
+    // 22 through level 40, then 5 on the High moor and 6 in the Ember hollow.
+    expect(foraging.filter((node) => node.level <= 40)).toHaveLength(22);
+    expect(foraging).toHaveLength(33);
+    expect(seen.size).toBe(33);
     expect(HABITAT_BY_ID.meadow.entries.map((entry) => entry.nodeId)).toEqual([
       'mat.herb.meadow',
       'mat.seed.flax',
@@ -114,7 +120,7 @@ describe('foraging habitats', () => {
       'mat.seed.turnip',
       'mat.seed.hemp',
     ]);
-    const paid = foraging.filter((node) => node.cost > 0);
+    const paid = foraging.filter((node) => node.cost > 0 && node.level <= 40);
     expect(paid).toHaveLength(19);
     expect(paid.reduce((sum, node) => sum + node.cost, 0)).toBe(100_998);
   });
@@ -374,7 +380,7 @@ describe('foraging habitats', () => {
     state.xp.Foraging = XP_TABLE[9];
     expect(activityNextLine(state)).toContain('woodland edge at Foraging 10 (1,979 XP)');
     state.xp.Foraging = XP_TABLE[40];
-    expect(activityNextLine(state)).toContain('Foraging 40 (max)');
+    expect(activityNextLine(state)).toContain('high moor at Foraging 50');
 
     const html = mainHtml(forager(12), view(), 0);
     const bought = forager(12);

@@ -10,7 +10,6 @@ import {
   RECIPES,
   RECIPE_BY_ID,
   SKILL_PRICES,
-  XP_CAP,
   XP_TABLE,
   expectedCoinValue,
   expectedDropValue,
@@ -19,6 +18,7 @@ import {
   levelForXp,
   playerHitChance,
   playerMaxHp,
+  setLevelCapForTests,
 } from '../src/content';
 import { masteryLevel } from '../src/mastery';
 import { showOfflineSummary } from '../src/provisional';
@@ -53,6 +53,10 @@ import {
   writeSave,
   type StorageLike,
 } from '../src/engine';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
+const XP_CAP = XP_TABLE[40];
 
 class Mem implements StorageLike {
   map = new Map<string, string>();
@@ -206,7 +210,7 @@ describe('actions', () => {
   it('has the demo content counts', () => {
     expect(NODES.filter((node) => (node.skill === 'Woodcutting' || node.skill === 'Fishing' || node.skill === 'Mining') && node.level <= 25)).toHaveLength(16);
     expect(NODES.filter((node) => node.skill === 'Foraging' && node.level <= 30)).toHaveLength(16);
-    expect(NODES.filter((node) => node.skill === 'Exploration')).toHaveLength(2);
+    expect(NODES.filter((node) => node.skill === 'Exploration' && node.level <= 40)).toHaveLength(2);
     expect(RECIPES.filter((recipe) => recipe.skill === 'Cooking' && recipe.level <= 30 && !recipe.comingLater)).toHaveLength(13);
     expect(RECIPES.filter((recipe) => recipe.skill === 'Smithing' && recipe.level <= 30 && !recipe.id.includes('sickle'))).toHaveLength(28);
     expect(ENEMIES).toHaveLength(11);
@@ -648,8 +652,10 @@ describe('save, offline, shop', () => {
       mxp += 26;
     }
     expect(expectedActions).toBe(11605);
-    expect(report.actions).toBe(expectedActions);
-    expect(masteryLevel(state.mastery['mat.wood.pine'] ?? 0)).toBe(40);
+    // The loop above is the old model: no Momentum and no mastery-60 speed step. It is now a floor.
+    expect(report.actions).toBeGreaterThan(expectedActions);
+    expect(report.actions).toBe(12_858);
+    expect(masteryLevel(state.mastery['mat.wood.pine'] ?? 0)).toBe(67);
     expect(state.bank['mat.wood.pine']).toBeGreaterThanOrEqual(report.actions);
     expect(state.xp.Woodcutting).toBeLessThan(XP_CAP);
     expect(state.lastCredited).toBe(now);

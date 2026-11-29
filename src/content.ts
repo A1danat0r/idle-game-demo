@@ -1,4 +1,14 @@
 import { CAP40_ITEMS, CAP40_NODES, CAP40_RECIPES } from './cap40';
+import {
+  CAP100_BUILDINGS,
+  CAP100_HABITATS,
+  CAP100_ITEMS,
+  CAP100_NODES,
+  CAP100_RECIPES,
+  CAP100_TOOLS,
+  addCap100Buildings,
+  extendXpTable,
+} from './cap100';
 import { T310_SELLS } from './sells';
 import { SLICE_ITEMS, SLICE_RECIPES } from './slice';
 
@@ -13,17 +23,26 @@ export function nodeCost(level: number): number {
   return Math.round((3000 * level * level) / 400);
 }
 
-/** Cumulative XP required to be each level. Level 1 is 0. Index 0 is unused. */
-export const XP_TABLE: readonly number[] = [
+/** Levels 1–40 from the r2 spec. Index 0 is unused. */
+const XP_TABLE_40: readonly number[] = [
   0, 0, 1138, 2358, 3665, 5065, 6567, 8175, 9899, 11747, 13726, 15848, 18122, 20559, 23170, 25968,
   28967, 32181, 35626, 39317, 43272, 47511, 52054, 56922, 62139, 67730, 73722, 80143, 87024, 94398,
   102301, 110770, 119846, 129572, 139996, 151166, 163136, 175965, 189713, 204446,
   220234,
 ];
 
-/** E1 cumulative XP for level 40. Past this, the action still produces items and coins. */
-export const XP_CAP = XP_TABLE[40];
-export const LEVEL_CAP = 40;
+/**
+ * Cumulative XP required to be each level. Level 1 is 0. Index 0 is unused.
+ * 1–40 are the spec values. 41–100 add 4.5% to each level's step (see cap100.ts).
+ */
+export const XP_TABLE: readonly number[] = extendXpTable(XP_TABLE_40);
+
+export const LEVEL_CAP = 100;
+/** Cumulative XP for level 100. Past this, the action still produces items and coins. */
+export const XP_CAP = XP_TABLE[LEVEL_CAP];
+/** Fight styles and Hitpoints stop here until there are enemies past level 14 to train on. */
+export const COMBAT_LEVEL_CAP = 40;
+addCap100Buildings(XP_TABLE);
 
 /**
  * Skill purchase k (1-based) is index k-1.
@@ -82,6 +101,27 @@ export const SKILL_GROUPS = [
   { name: 'Gathering', skills: GATHER_SKILLS },
   { name: 'Production', skills: PRODUCE_SKILLS },
 ] as const;
+
+let levelCapOverride: number | null = null;
+
+/**
+ * Test seam. The 1–40 acceptance tests pin clamp arithmetic to the cap they were written for;
+ * they call this with 40 rather than being rewritten around level 100. Null restores the real cap.
+ */
+export function setLevelCapForTests(level: number | null): void {
+  levelCapOverride = level;
+}
+
+/** Highest level this skill can reach. */
+export function levelCapFor(skill: SkillId): number {
+  const cap = (COMBAT_SKILLS as readonly string[]).includes(skill) ? COMBAT_LEVEL_CAP : LEVEL_CAP;
+  return levelCapOverride == null ? cap : Math.min(cap, levelCapOverride);
+}
+
+/** XP at which this skill stops gaining. */
+export function xpCapFor(skill: SkillId): number {
+  return XP_TABLE[levelCapFor(skill)];
+}
 
 export function isCombatStyle(skill: SkillId): skill is CombatStyle {
   return (COMBAT_STYLES as readonly string[]).includes(skill);
@@ -283,6 +323,7 @@ export const NODES: NodeDef[] = [
     xp: row.xp,
     cost: row.cost,
   })),
+  ...CAP100_NODES.map((row): NodeDef => ({ ...row, skill: row.skill as NodeDef['skill'] })),
 ];
 
 export const NODE_BY_ID: Record<string, NodeDef> = Object.fromEntries(NODES.map((n) => [n.id, n]));
@@ -340,6 +381,11 @@ export const HABITATS: readonly HabitatDef[] = [
       { nodeId: 'mat.seed.hemp', weight: 2 },
     ],
   },
+  ...CAP100_HABITATS.map((habitat): HabitatDef => ({
+    id: habitat.id,
+    name: habitat.name,
+    entries: habitat.entries.map((nodeId) => ({ nodeId, weight: 2 })),
+  })),
 ];
 
 export const HABITAT_BY_ID: Record<string, HabitatDef> = Object.fromEntries(HABITATS.map((habitat) => [habitat.id, habitat]));
@@ -458,6 +504,18 @@ export const RECIPES: RecipeDef[] = [
     locked: row.id === 'recipe.food.salmon_wheat_ration' ? 'Needs wheat bread (coming later)' : row.locked,
     requiresBuilding: row.requiresBuilding,
   })),
+  ...CAP100_RECIPES.map((row): RecipeDef => ({
+    id: row.id,
+    skill: row.skill as RecipeDef['skill'],
+    level: row.level,
+    seconds: row.seconds,
+    xp: row.xp,
+    inputs: row.inputs,
+    outputs: row.outputs,
+    tool: row.tool,
+    oneTime: row.oneTime,
+    rebuildFee: row.rebuildFee,
+  })),
 ];
 
 export const RECIPE_BY_ID: Record<string, RecipeDef> = Object.fromEntries(RECIPES.map((r) => [r.id, r]));
@@ -471,6 +529,7 @@ export const TOOL_TIER: Record<string, { skill: 'Woodcutting' | 'Mining' | 'Fish
   'tool.fishing.iron_rod': { skill: 'Fishing', tier: 2 },
   'tool.foraging.bronze_sickle': { skill: 'Foraging', tier: 1 },
   'tool.foraging.iron_sickle': { skill: 'Foraging', tier: 2 },
+  ...CAP100_TOOLS,
 };
 
 /** One ×0.937 step per completed building, on the skill the spec names. */
@@ -480,6 +539,7 @@ export const BUILDING_STEPS: Record<string, SkillId[]> = {
   'activity.construction.oak_workshop': ['Crafting'],
   'activity.construction.supply_racks': ['Alchemy'],
   'activity.construction.forge_extension': ['Smithing'],
+  ...Object.fromEntries(CAP100_BUILDINGS.map((row) => [row.id, [row.skill as SkillId]])),
 };
 
 /** Catalogue tool factor, approved at t252. Each tier multiplies action time. */
@@ -905,6 +965,38 @@ function addItems(): void {
   for (const [id, stats] of Object.entries(gearStats)) {
     if (ITEMS[id]) Object.assign(ITEMS[id], stats);
   }
+  addCap100Items();
+}
+
+/**
+ * Levels 41–100. Runs last so a made item can be priced from the final sells of its inputs.
+ * A made item with no fixed sell is worth its inputs × 1.25, split over what the recipe makes.
+ */
+function addCap100Items(): void {
+  for (const row of CAP100_ITEMS) {
+    if (ITEMS[row.id]) continue;
+    item({
+      id: row.id,
+      name: row.name,
+      sell: row.sell ?? 0,
+      icon: row.icon as IconName,
+      kind: row.kind as ItemKind,
+      ...(row.heal != null ? { heal: row.heal } : {}),
+      ...(row.acc != null ? { acc: row.acc, pow: row.pow ?? 0, grd: row.grd ?? 0 } : {}),
+    });
+  }
+  const unpriced = new Set(CAP100_ITEMS.filter((row) => row.sell == null).map((row) => row.id));
+  // Recipes are listed after the recipes that make their inputs, so one pass in order is enough.
+  for (const made of CAP100_RECIPES) {
+    const out = made.outputs.filter((output) => unpriced.has(output.id));
+    if (out.length === 0) continue;
+    const inputs = made.inputs.reduce((sum, input) => sum + (ITEMS[input.id]?.sell ?? 0) * input.qty, 0);
+    const count = made.outputs.reduce((sum, output) => sum + output.qty, 0);
+    for (const output of out) {
+      ITEMS[output.id].sell = Math.max(1, Math.round((inputs * 1.25) / count));
+      unpriced.delete(output.id);
+    }
+  }
 }
 
 addItems();
@@ -978,6 +1070,7 @@ export const SINGULAR_NAMES: Record<string, string> = {
   'ammo.bolt.undercroft': 'Undercroft bolt',
   'mat.fruit.plum': 'Wild plum',
   'mat.wood.willow_rods': 'Willow rod',
+  ...Object.fromEntries(CAP100_ITEMS.filter((row) => row.one).map((row) => [row.id, row.one as string])),
 };
 
 function pluralizeCounted(name: string): string {
@@ -1028,6 +1121,7 @@ const ACTION_NAMES: Record<string, string> = {
   'recipe.mark.hearth': 'Hearth',
   'recipe.mark.hunt': 'Hunt',
   'recipe.mark.road': 'Road',
+  ...Object.fromEntries(CAP100_RECIPES.filter((row) => row.title).map((row) => [row.id, row.title as string])),
 };
 
 /** The name shown on a recipe row and in the activity bar. */
@@ -1105,7 +1199,7 @@ export function gearStatText(id: string): string {
 
 export function levelForXp(xp: number): number {
   let level = 1;
-  for (let l = 2; l <= LEVEL_CAP; l++) {
+  for (let l = 2; l <= (levelCapOverride ?? LEVEL_CAP); l++) {
     if (xp + 1e-6 >= XP_TABLE[l]) level = l;
     else break;
   }

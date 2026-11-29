@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { OFFLINE_CAP_MS, SHOP_PRICE, XP_CAP, XP_TABLE } from '../src/content';
+import { OFFLINE_CAP_MS, SHOP_PRICE, XP_TABLE, setLevelCapForTests } from '../src/content';
 import {
   SAVE_KEY,
   UNREADABLE_SAVE_KEY,
@@ -22,6 +22,10 @@ import { masteryThreshold } from '../src/mastery';
 import { DEV_STORAGE_KEY, SILENT_GAP_MS } from '../src/provisional';
 import { deriveProfileStats, formatPlayed, formatSavedAt } from '../src/profile';
 import { mainHtml, type View } from '../src/ui';
+
+// Written for the level-40 cap. It is pinned here so the clamp arithmetic stays exact; cap100.test.ts covers 41–100.
+setLevelCapForTests(40);
+const XP_CAP = XP_TABLE[40];
 
 class Mem implements StorageLike {
   map = new Map<string, string>();

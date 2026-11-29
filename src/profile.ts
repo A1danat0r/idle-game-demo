@@ -1,6 +1,6 @@
-import { ENEMIES, ENEMY_BY_ID, HABITATS, LEVEL_CAP, MEADOW_LADDER, NODES, SKILL_IDS, enemyUnlocked, habitatMasteryId } from './content';
+import { ENEMIES, ENEMY_BY_ID, HABITATS, MEADOW_LADDER, NODES, SKILL_IDS, enemyUnlocked, habitatMasteryId, levelCapFor } from './content';
 import { skillLevel, type Save } from './engine';
-import { MASTERY_CAP, masteryLevel } from './mastery';
+import { MASTERED_LEVEL, masteryLevel } from './mastery';
 
 export interface EnemyKillLine {
   id: string;
@@ -29,7 +29,7 @@ export interface ProfileStats {
 /** Numbers the Profile screen can show from the save as it already exists. */
 export function deriveProfileStats(state: Save): ProfileStats {
   let totalLevel = 0;
-  for (const skill of SKILL_IDS) totalLevel += Math.min(LEVEL_CAP, skillLevel(state, skill));
+  for (const skill of SKILL_IDS) totalLevel += Math.min(levelCapFor(skill), skillLevel(state, skill));
   let totalXp = 0;
   for (const amount of Object.values(state.xp)) totalXp += amount ?? 0;
   let killTotal = 0;
@@ -44,15 +44,15 @@ export function deriveProfileStats(state: Save): ProfileStats {
   }
   let enemiesMastered = 0;
   for (const enemy of ENEMIES) {
-    if (masteryLevel(state.enemyMastery[enemy.id] ?? 0) >= MASTERY_CAP) enemiesMastered += 1;
+    if (masteryLevel(state.enemyMastery[enemy.id] ?? 0) >= MASTERED_LEVEL) enemiesMastered += 1;
   }
   let nodesMastered = 0;
   for (const node of NODES) {
     if (node.skill === 'Foraging') continue;
-    if (masteryLevel(state.mastery[node.id] ?? 0) >= MASTERY_CAP) nodesMastered += 1;
+    if (masteryLevel(state.mastery[node.id] ?? 0) >= MASTERED_LEVEL) nodesMastered += 1;
   }
   for (const habitat of HABITATS) {
-    if (masteryLevel(state.mastery[habitatMasteryId(habitat.id)] ?? 0) >= MASTERY_CAP) nodesMastered += 1;
+    if (masteryLevel(state.mastery[habitatMasteryId(habitat.id)] ?? 0) >= MASTERED_LEVEL) nodesMastered += 1;
   }
   return {
     totalLevel,

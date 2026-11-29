@@ -31,16 +31,16 @@ describe('reference route', () => {
     const second = result.purchases[0];
     const third = result.purchases[1];
     expect(second.skill).toBe('Cooking');
-    expect(second.atHours).toBe(0.74);
+    expect(second.atHours).toBe(0.7);
     expect(third.skill).toBe('Mining');
-    expect(third.atHours).toBe(1.26);
+    expect(third.atHours).toBe(1.21);
     const needed = routeNeed(result);
     expect(needed).toBe(41_878);
-    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.452316);
-    expect(result.elapsedHours).toBe(30.45);
-    expect(Math.round(result.earned)).toBe(75_514);
-    expect(Math.round(result.earned) - needed).toBe(33_636);
-    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.313882);
+    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.314529);
+    expect(result.elapsedHours).toBe(30.31);
+    expect(Math.round(result.earned)).toBe(81_981);
+    expect(Math.round(result.earned) - needed).toBe(40_103);
+    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.267995);
     expect(result.purchases.map((event) => event.skill)).toEqual([
       'Cooking',
       'Mining',
@@ -63,8 +63,8 @@ describe('reference route', () => {
     expect(result.levels.Smithing).toBe(30);
     expect(result.levels.Hitpoints).toBe(23);
     expect(result.kills).toBe(2559);
-    expect(masteryLevel(result.state.mastery['mat.wood.pine'] ?? 0)).toBe(40);
-    expect(masteryLevel(result.state.enemyMastery['meadow.beetle'] ?? 0)).toBe(40);
+    expect(masteryLevel(result.state.mastery['mat.wood.pine'] ?? 0)).toBe(63);
+    expect(masteryLevel(result.state.enemyMastery['meadow.beetle'] ?? 0)).toBe(48);
     expect(result.nodes.map((node) => node.id)).toEqual([
       'mat.wood.maple',
       'mat.mineral.rock_salt',
@@ -79,15 +79,15 @@ describe('reference route', () => {
   it('plays the meadow coin grind on the same stepped route', () => {
     const result = runReferenceRoute({ seed: 1, expectedLoot: true, meadowGrind: true });
     console.log(formatRouteResult(result));
-    expect(result.purchases[0]?.atHours).toBe(0.74);
-    expect(result.purchases[1]?.atHours).toBe(1.26);
+    expect(result.purchases[0]?.atHours).toBe(0.7);
+    expect(result.purchases[1]?.atHours).toBe(1.21);
     const needed = routeNeed(result);
     expect(needed).toBe(41_878);
-    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.445805);
-    expect(result.elapsedHours).toBe(30.45);
-    expect(Math.round(result.earned)).toBe(75_350);
-    expect(Math.round(result.earned) - needed).toBe(33_472);
-    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.528333);
+    expect(Math.round((result.elapsedMs / 3_600_000) * 1_000_000) / 1_000_000).toBe(30.314529);
+    expect(result.elapsedHours).toBe(30.31);
+    expect(Math.round(result.earned)).toBe(81_981);
+    expect(Math.round(result.earned) - needed).toBe(40_103);
+    expect(Math.round(result.grindHours * 1_000_000) / 1_000_000).toBe(0.267995);
     expect(result.kills).toBe(2559);
     expect(result.levels.Hitpoints).toBe(23);
     expect(result.levels.Woodcutting).toBe(24);
