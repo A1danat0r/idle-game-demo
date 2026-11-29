@@ -233,16 +233,16 @@ describe('grove second roll', () => {
     const needed = routeNeed(route);
     expect(needed).toBe(41_878);
     expect(Math.round((route.elapsedMs / HOUR) * 1_000_000) / 1_000_000).toBe(30.314529);
-    expect(Math.round(route.earned)).toBe(81_981);
-    expect(Math.round(route.earned) - needed).toBe(40_103);
+    expect(Math.round(route.earned)).toBe(86_064);
+    expect(Math.round(route.earned) - needed).toBe(44_186);
     expect(route.state.owned.includes('Foraging')).toBe(false);
 
     const meadowGrind = runReferenceRoute({ seed: 1, expectedLoot: true, meadowGrind: true });
     const meadowNeeded = routeNeed(meadowGrind);
     expect(meadowNeeded).toBe(41_878);
     expect(Math.round((meadowGrind.elapsedMs / HOUR) * 1_000_000) / 1_000_000).toBe(30.314529);
-    expect(Math.round(meadowGrind.earned)).toBe(81_981);
-    expect(Math.round(meadowGrind.earned) - meadowNeeded).toBe(40_103);
+    expect(Math.round(meadowGrind.earned)).toBe(86_064);
+    expect(Math.round(meadowGrind.earned) - meadowNeeded).toBe(44_186);
     expect(meadowGrind.state.owned.includes('Foraging')).toBe(false);
   });
 });

@@ -123,6 +123,25 @@ import {
   seamSize,
 } from './traits';
 
+import {
+  BAIT_BONUS,
+  BAIT_STOCK,
+  CLEAN_POUR_EVERY,
+  DEEP_STUDY_EVERY,
+  FAULT_LINE_EVERY,
+  HOT_FORGE_CAP_MS,
+  HOT_FORGE_FACTOR,
+  HOT_SEAM_MS,
+  KINDLING_EVERY,
+  RICH_MIX,
+  SEASONED_MS,
+  SHORTCUT_MS,
+  TASTER_HEAL,
+  TASTER_ID,
+  quirkActive,
+  type QuirkState,
+} from './quirks';
+
 export const SAVE_FORMAT = 4;
 /** Format 1 has empty mastery. Format 2 has mastery and no kill ladder. Format 3 stores kills and no buildings. */
 const SAVE_FORMAT_V1 = 1;
@@ -238,7 +257,7 @@ export interface Save {
    * The one expedition. Null when none is out.
    * Runs beside the selected activity and the Farming plots. A missing key loads as null.
    */
-  expedition: { routeId: string; startedAt: number; durationMs: number; creditedMs: number } | null;
+  expedition: { routeId: string; startedAt: number; durationMs: number; creditedMs: number; haulMs?: number } | null;
   /** Placed yard buildings, tile index "0"–"8" to activity id. The store is everything built that is absent here. */
   land: Record<string, string>;
   /** Shown once after a save is migrated onto fewer tiles than it has buildings. */
@@ -253,6 +272,8 @@ export interface Save {
   rest?: RestState;
   /** Woodcutting Momentum: chops completed in a row on one tree. Cleared when the activity changes or stops. */
   flow?: { id: string; n: number } | null;
+  /** Counters and timers for mastery quirks. Absent until a quirk needs one. */
+  quirk?: QuirkState;
   /** Overclock per mastery-90 track: charge in ms of base action time, and burst actions still queued. */
   overclock?: Record<string, { ms: number; left: number }>;
   /** Mining Seams: swings on each rock since its last seam, 0–9. Kept when the rock is left. */
@@ -458,7 +479,61 @@ export function actionSeconds(state: Save, id: string): number {
   if (!recipe) return 0;
   const speed = 1 - masteryPerks(masteryLevel(state.mastery[id] ?? 0)).speed;
   const hearth = hearthAppliesToRecipe(recipe) ? 1 - 0.01 * markRank(state, 'hearth.time') : 1;
-  return recipe.seconds * TOOL_TIME_FACTOR ** buildingSteps(state, recipe.skill) * speed * hearth;
+  const forge = recipe.skill === 'Smithing' && hotForgeMs(state) > 0 ? HOT_FORGE_FACTOR : 1;
+  return recipe.seconds * TOOL_TIME_FACTOR ** buildingSteps(state, recipe.skill) * speed * hearth * forge;
+}
+
+/** A node, recipe or habitat quirk that this save has reached. */
+function quirk(state: Save, track: string): boolean {
+  return quirkActive(state.mastery, track);
+}
+
+function quirkState(state: Save): QuirkState {
+  if (!state.quirk) state.quirk = {};
+  return state.quirk;
+}
+
+/** Count one more toward an every-Nth quirk. True on the Nth, which resets the count. */
+function quirkCount(state: Save, key: 'kindling' | 'pour' | 'study', every: number): boolean {
+  const cell = quirkState(state);
+  const next = (cell[key] ?? 0) + 1;
+  if (next >= every) {
+    delete cell[key];
+    return true;
+  }
+  cell[key] = next;
+  return false;
+}
+
+/** Food, or herbal tonic once its Taster quirk is on. */
+export function canEat(state: Save, itemId: string): boolean {
+  return isFood(itemId) || (itemId === TASTER_ID && quirk(state, 'recipe.supply.tonic.herbal'));
+}
+
+export function foodHeal(itemId: string): number {
+  return ITEMS[itemId]?.heal ?? (itemId === TASTER_ID ? TASTER_HEAL : 0);
+}
+
+/** Know the ground: favour one ready entry of the Meadow verge. The same entry again clears it. */
+export function setFavoured(state: Save, habitatId: string, nodeId: string): boolean {
+  if (!quirk(state, habitatMasteryId(habitatId))) return false;
+  if (!HABITAT_BY_ID[habitatId]?.entries.some((entry) => entry.nodeId === nodeId)) return false;
+  const cell = quirkState(state);
+  const favoured = { ...(cell.favoured ?? {}) };
+  if (favoured[habitatId] === nodeId) delete favoured[habitatId];
+  else favoured[habitatId] = nodeId;
+  cell.favoured = favoured;
+  return true;
+}
+
+export function favouredEntry(state: Save, habitatId: string): string | null {
+  if (!quirk(state, habitatMasteryId(habitatId))) return null;
+  return state.quirk?.favoured?.[habitatId] ?? null;
+}
+
+/** Minutes of faster Smithing banked by coal seams. */
+export function hotForgeMs(state: Save): number {
+  return state.quirk?.hotForgeMs ?? 0;
 }
 
 /** Chops in a row on this tree. Zero for any other node. */
@@ -699,10 +774,12 @@ function noteRestStart(state: Save): void {
 function buildRest(state: Save, ms: number): void {
   if (!(ms > 0)) return;
   const rest = restOf(state);
-  const worked = state.paused ? null : restTrack(state.activity)?.skill;
+  const track = state.paused ? null : restTrack(state.activity);
+  const worked = track?.skill;
+  const grove = track?.id === 'mat.wood.heartwood' && quirk(state, 'mat.wood.heartwood') ? 2 : 1;
   for (const skill of RESTED_SKILLS) {
     if (skill === worked || !state.owned.includes(skill)) continue;
-    rest.pool[skill] = Math.min(REST_CAP_MS, (rest.pool[skill] ?? 0) + ms * REST_BUILD_RATE);
+    rest.pool[skill] = Math.min(REST_CAP_MS, (rest.pool[skill] ?? 0) + ms * REST_BUILD_RATE * grove);
   }
 }
 
@@ -824,7 +901,10 @@ export function forageEntryReady(state: Save, nodeId: string): boolean {
 export function habitatTable(state: Save, habitatId: string): HabitatEntry[] {
   const habitat = HABITAT_BY_ID[habitatId];
   if (!habitat) return [];
-  return habitat.entries.filter((entry) => forageEntryReady(state, entry.nodeId));
+  const favoured = favouredEntry(state, habitatId);
+  return habitat.entries
+    .filter((entry) => forageEntryReady(state, entry.nodeId))
+    .map((entry) => (entry.nodeId === favoured ? { ...entry, weight: entry.weight * 2 } : entry));
 }
 
 /**
@@ -885,6 +965,9 @@ export function activityLabel(state: Save): string {
 }
 
 function beginActivity(state: Save): void {
+  if (state.flow?.id === 'mat.wood.oak' && state.flow.n > 0 && quirk(state, 'mat.wood.oak')) {
+    quirkState(state).seasoned = { n: state.flow.n, at: state.stats.timePlayed };
+  }
   // Absent rather than null, so a save that never chopped has no extra key.
   delete state.flow;
   state.progressMs = 0;
@@ -900,6 +983,11 @@ export function startGather(state: Save, nodeId: string): boolean {
   if (same) return true;
   beginActivity(state);
   state.activity = { kind: 'gather', nodeId };
+  const held = state.quirk?.seasoned;
+  if (nodeId === 'mat.wood.oak' && held) {
+    if (state.stats.timePlayed - held.at <= SEASONED_MS) state.flow = { id: nodeId, n: held.n };
+    delete state.quirk!.seasoned;
+  }
   noteRestStart(state);
   return true;
 }
@@ -1084,7 +1172,7 @@ export function setFood(state: Save, itemId: string | null): boolean {
     state.foodSlot = null;
     return true;
   }
-  if (!isFood(itemId) || (state.bank[itemId] ?? 0) <= 0) return false;
+  if (!canEat(state, itemId) || (state.bank[itemId] ?? 0) <= 0) return false;
   state.foodSlot = itemId;
   return true;
 }
@@ -1201,8 +1289,8 @@ function abandonCombat(state: Save): void {
 
 function tryEat(state: Save, sink?: Sink, notes?: FloatNote[]): boolean {
   const id = state.foodSlot;
-  if (!id || !isFood(id) || (state.bank[id] ?? 0) <= 0) return false;
-  const heal = ITEMS[id].heal ?? 0;
+  if (!id || !canEat(state, id) || (state.bank[id] ?? 0) <= 0) return false;
+  const heal = foodHeal(id);
   const before = state.hp;
   takeItem(state, id, 1, sink);
   const cap = maxHp(state);
@@ -1231,13 +1319,16 @@ function grantKillRewards(state: Save, enemy: EnemyDef, sink: Sink | undefined, 
     if (sink) sink.coins = roundXp(sink.coins + coins + (loot - expectedDropValue(enemy.drops)));
   } else {
     let itemValue = 0;
+    const shells = enemy.id === 'meadow.beetle' && quirkActive(state.enemyMastery, enemy.id);
     for (const drop of enemy.drops) {
-      if (rollOdds(state, drop.num, drop.den)) {
+      const den = shells && drop.itemId === 'mat.combat.beetle_carapace' ? 6 : drop.den;
+      if (rollOdds(state, drop.num, den)) {
         giveItem(state, drop.itemId, drop.qty, sink);
         itemValue += (ITEMS[drop.itemId]?.sell ?? 0) * drop.qty;
       }
     }
-    const rolled = enemy.coins ? rollInt(state, enemy.coins.min, enemy.coins.max) : 0;
+    const bounty = enemy.id === 'wood.poacher' && quirkActive(state.enemyMastery, enemy.id) ? 2 : 1;
+    const rolled = (enemy.coins ? rollInt(state, enemy.coins.min, enemy.coins.max) : 0) * bounty;
     const extra = roundXp((rolled + itemValue) * (factor - 1));
     if (rolled > 0) {
       state.coins = roundXp(state.coins + rolled);
@@ -1423,7 +1514,8 @@ function completeForageTick(state: Save, habitatId: string, sink: Sink | undefin
   opts.notes?.push({ kind: 'action', skill: 'Foraging', xp: gained, itemId, qty });
   // Rank 0 draws nothing, so a fresh save keeps today's seeded stream.
   const rank = markRank(state, 'grove.forage');
-  if (rank > 0 && rollOdds(state, rank, 100)) {
+  const sight = habitatId === 'hollow' && quirk(state, track);
+  if (sight || (rank > 0 && rollOdds(state, rank, 100))) {
     const extraId = rollWeighted(state, table);
     giveItem(state, extraId, 1, sink);
     opts.notes?.push({ kind: 'action', skill: 'Foraging', xp: 0, itemId: extraId, qty: 1 });
@@ -1452,10 +1544,16 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     if (node.skill === 'Mining' && seamSize(levelBefore) > 0) {
       if (!state.seams) state.seams = {};
       const swings = (state.seams[node.id] ?? 0) + 1;
-      if (swings >= SEAM_EVERY) {
+      const every = node.id === 'mat.crystal.heartstone' && quirk(state, node.id) ? FAULT_LINE_EVERY : SEAM_EVERY;
+      if (swings >= every) {
         delete state.seams[node.id];
         qty += seamSize(levelBefore);
         seamXp = 2;
+        const twin = node.id === 'mat.ore.copper' ? 'mat.ore.tin' : node.id === 'mat.ore.tin' ? 'mat.ore.copper' : null;
+        if (twin && quirk(state, node.id)) giveItem(state, twin, seamSize(levelBefore), sink);
+        if (node.id === 'mat.fuel.coal' && quirk(state, node.id)) {
+          quirkState(state).hotForgeMs = Math.min(HOT_FORGE_CAP_MS, hotForgeMs(state) + HOT_SEAM_MS);
+        }
       } else {
         state.seams[node.id] = swings;
       }
@@ -1472,11 +1570,22 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     );
     opts.notes?.push({ kind: 'action', skill: node.skill, xp: gained, itemId: node.id, qty });
     if (node.skill === 'Woodcutting') state.flow = { id: node.id, n: momentumStreak(state, node.id) + 1 };
+    if (node.id === 'mat.wood.pine' && quirk(state, node.id) && quirkCount(state, 'kindling', KINDLING_EVERY)) {
+      giveItem(state, 'mat.fuel.charcoal', 2, sink);
+    }
     // Below Fishing 10 the chance is zero and nothing is drawn, so early seeded runs are unchanged.
-    const pearl = node.skill === 'Fishing' ? pearlChance(levelBefore) : 0;
+    const basePearl = node.skill === 'Fishing' ? pearlChance(levelBefore) : 0;
+    const bait =
+      basePearl > 0 &&
+      node.id !== 'mat.fish.minnow' &&
+      (state.bank['mat.fish.minnow'] ?? 0) >= BAIT_STOCK &&
+      quirk(state, 'mat.fish.minnow');
+    const pearl = basePearl + (bait ? BAIT_BONUS : 0);
     if (pearl > 0 && (burst || nextUnit(state) < pearl)) {
       const pearls = pearlQty(node.level);
       giveItem(state, PEARL_ID, pearls, sink);
+      if (bait) takeItem(state, 'mat.fish.minnow', 1, sink);
+      if (node.id === 'mat.fish.eel' && quirk(state, node.id)) giveItem(state, 'mat.oil.eel', 1, sink);
       opts.notes?.push({ kind: 'action', skill: 'Fishing', xp: 0, itemId: PEARL_ID, qty: pearls });
     }
     pushLevelToast(opts.notes, node.skill, levelBefore, skillLevel(state, node.skill));
@@ -1504,7 +1613,15 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     const doubled = outputFactor(state, active.id, active.seconds);
     // Skill signatures. Each draws only once its skill is 10+, so early seeded runs are unchanged.
     const traitLevel = recipe ? skillLevel(state, recipe.skill) : 0;
-    const coals = recipe?.skill === 'Smithing' && active.inputs.some((input) => FUEL_IDS.has(input.id)) ? fuelKeepChance(traitLevel) : 0;
+    const smithMs = recipe?.skill === 'Smithing' ? actionDurationMs(state, active.id) : 0;
+    const recast = active.id === 'recipe.mat.bar.bronze' && quirk(state, active.id) ? 2 : 1;
+    const coals =
+      recipe?.skill === 'Smithing' && active.inputs.some((input) => FUEL_IDS.has(input.id))
+        ? Math.min(1, fuelKeepChance(traitLevel) * recast)
+        : 0;
+    const cleanPour =
+      !keepInputs && active.id === 'recipe.mat.bar.steel' && quirk(state, active.id) && quirkCount(state, 'pour', CLEAN_POUR_EVERY);
+    const slowBurn = active.id === 'recipe.mat.fuel.charcoal' && quirk(state, active.id) ? 1 : 0;
     const keepFuel = !keepInputs && coals > 0 && nextUnit(state) < coals;
     const portion = recipe?.skill === 'Cooking' ? portionChance(traitLevel, recipe.level) : 0;
     const extra = portion > 0 && nextUnit(state) < portion ? 1 : 0;
@@ -1513,10 +1630,12 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     if (!keepInputs) {
       for (const input of active.inputs) {
         if (keepFuel && FUEL_IDS.has(input.id)) continue;
+        if (cleanPour && input.id.startsWith('mat.ore.')) continue;
         takeItem(state, input.id, input.qty, sink);
       }
     }
-    const madeQty = (qty: number) => qty * batch + extra;
+    if (smithMs > 0 && hotForgeMs(state) > 0) quirkState(state).hotForgeMs = Math.max(0, hotForgeMs(state) - smithMs);
+    const madeQty = (qty: number) => (qty + slowBurn) * batch + extra;
     for (const made of active.outputs) giveItem(state, made.id, madeQty(made.qty), sink);
     const rebuilding = !!recipe?.oneTime && structureKnown(state, recipe.id);
     if (recipe?.oneTime) {
@@ -1537,7 +1656,8 @@ function resolveDue(state: Save, sink: Sink | undefined, opts: SimOptions): void
     const markId = recipe ? markIdFromRecipe(recipe.id) : null;
     if (markId) {
       if (!state.glimmer) state.glimmer = {};
-      state.glimmer[markId] = (state.glimmer[markId] ?? 0) + 1;
+      const deep = markId === 'grove' && quirk(state, 'recipe.mark.grove') && quirkCount(state, 'study', DEEP_STUDY_EVERY);
+      state.glimmer[markId] = (state.glimmer[markId] ?? 0) + (deep ? 2 : 1);
     }
     const made = active.outputs[0];
     if (made && recipe) {
@@ -1888,12 +2008,19 @@ function harvestPlot(
     // A harvest is 450 actions' worth of work. Any queued Overclock actions add four more of themselves each.
     const burst = suppressDouble ? 0 : overclockDraw(state, recipe.id, recipe.seconds * HARVEST_FACTOR * 1000, HARVEST_FACTOR);
     for (const made of recipe.outputs) {
+      const base =
+        plot.compost && quirk(state, 'recipe.farm.compost')
+          ? Math.round(harvestProduce(made.qty, null) * RICH_MIX)
+          : harvestProduce(made.qty, plot.compost);
       const qty =
-        Math.round(harvestProduce(made.qty, plot.compost) * (1 + 0.01 * markRank(state, 'road.yield'))) * doubled +
+        Math.round(base * (1 + 0.01 * markRank(state, 'road.yield'))) * doubled +
         burst * (OVERCLOCK_FACTOR - 1) * made.qty;
       giveItem(state, made.id, qty, sink);
       qtyTotal += qty;
       itemId = made.id;
+    }
+    if (recipe.id === 'recipe.mat.fibre.flax' && quirk(state, recipe.id) && nextUnit(state) < 0.5) {
+      giveItem(state, 'mat.seed.flax', 1, sink);
     }
     addXp(state, 'Farming', harvestXp(recipe.xp) * actionXpMultiplier(state.mastery, recipe.id, 'Farming'));
     grantActionMastery(state, recipe.id, 'Farming', recipe.seconds * HARVEST_FACTOR, {});
@@ -2149,8 +2276,16 @@ export function startExpedition(state: Save, routeId: string, durationMs: number
   if (route.cost > 0 && !state.nodes.includes(routeId)) return false;
   if (haulIsEmpty(expeditionPreview(state, routeId, durationMs))) return false;
   if (route.inputs.some((input) => (state.bank[input.id] ?? 0) < input.qty)) return false;
-  for (const input of route.inputs) takeItem(state, input.id, input.qty);
+  const packed = durationMs === EXPEDITION_MS[0] && quirk(state, 'recipe.supply.exploration.route_kit');
+  for (const input of route.inputs) {
+    if (packed && input.id === 'supply.exploration.route_kit') continue;
+    takeItem(state, input.id, input.qty);
+  }
   state.expedition = { routeId, startedAt: now, durationMs, creditedMs: 0 };
+  // Shortcut: the 8-hour stream trip is out for 7 and still brings the 8-hour haul.
+  if (durationMs === EXPEDITION_MS[2] && quirk(state, 'activity.exploration.stream_survey') && routeId === 'activity.exploration.stream_survey') {
+    state.expedition = { routeId, startedAt: now, durationMs: SHORTCUT_MS, creditedMs: 0, haulMs: durationMs };
+  }
   return true;
 }
 
@@ -2221,7 +2356,7 @@ function advanceExpedition(state: Save, ms: number, sink?: Sink, notes?: FloatNo
   const room = Math.max(0, trip.durationMs - trip.creditedMs);
   trip.creditedMs += Math.min(ms, room);
   if (trip.creditedMs + 1e-9 < trip.durationMs) return null;
-  const grant = grantExpedition(state, trip.routeId, trip.durationMs, sink, notes);
+  const grant = grantExpedition(state, trip.routeId, trip.haulMs ?? trip.durationMs, sink, notes);
   state.expedition = null;
   return grant;
 }
@@ -2654,6 +2789,7 @@ export function deserialize(raw: string): Save | null {
     }
     if (Object.keys(cells).length > 0) loaded.overclock = cells;
   }
+  if (isRecord(parsed.quirk)) loaded.quirk = readQuirkState(parsed.quirk);
   const seams = readCountMap(parsed.seams);
   if (seams && Object.keys(seams).length > 0) loaded.seams = seams;
   if (typeof parsed.combatStyle === 'string' && (COMBAT_STYLES as readonly string[]).includes(parsed.combatStyle)) {
@@ -2681,6 +2817,24 @@ function readRest(value: unknown): RestState {
   }
   if (typeof value.eligible === 'string' && value.eligible.length > 0) rest.eligible = value.eligible;
   return rest;
+}
+
+function readQuirkState(raw: Record<string, unknown>): QuirkState {
+  const out: QuirkState = {};
+  const count = (value: unknown) => (Number.isInteger(value) && (value as number) > 0 ? (value as number) : undefined);
+  for (const key of ['kindling', 'pour', 'study'] as const) {
+    const value = count(raw[key]);
+    if (value != null) out[key] = value;
+  }
+  if (typeof raw.hotForgeMs === 'number' && raw.hotForgeMs > 0) out.hotForgeMs = Math.min(HOT_FORGE_CAP_MS, raw.hotForgeMs);
+  const held = raw.seasoned;
+  if (isRecord(held) && Number.isInteger(held.n) && typeof held.at === 'number') out.seasoned = { n: held.n as number, at: held.at };
+  if (isRecord(raw.favoured)) {
+    const favoured: Record<string, string> = {};
+    for (const [habitat, node] of Object.entries(raw.favoured)) if (typeof node === 'string') favoured[habitat] = node;
+    if (Object.keys(favoured).length > 0) out.favoured = favoured;
+  }
+  return out;
 }
 
 function readCountMap(value: unknown): Record<string, number> | null {
@@ -2716,7 +2870,9 @@ function readExpedition(value: unknown): Save['expedition'] {
   if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) return null;
   if (typeof durationMs !== 'number' || !Number.isFinite(durationMs) || durationMs <= 0) return null;
   if (typeof creditedMs !== 'number' || !Number.isFinite(creditedMs) || creditedMs < 0) return null;
-  return { routeId, startedAt, durationMs, creditedMs: Math.min(creditedMs, durationMs) };
+  const haulMs = value.haulMs;
+  const trip = { routeId, startedAt, durationMs, creditedMs: Math.min(creditedMs, durationMs) };
+  return typeof haulMs === 'number' && Number.isFinite(haulMs) && haulMs > durationMs ? { ...trip, haulMs } : trip;
 }
 
 /**

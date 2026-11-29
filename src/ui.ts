@@ -29,7 +29,6 @@ import {
   equippedGear,
   gearStatText,
   isCombatStyle,
-  isFood,
   countedLabel,
   countedName,
   habitatMasteryId,
@@ -71,6 +70,9 @@ import {
   skillLevel,
   toolTier,
   momentumStreak,
+  canEat,
+  favouredEntry,
+  foodHeal,
   seamProgress,
   sellFactor,
   skillFalloff,
@@ -104,6 +106,7 @@ import {
   PLOT_GATES,
   isPlotCrop,
 } from './plots';
+import { quirkActive } from './quirks';
 import { TRAIT_LEVEL, hasTrait, traitLine } from './traits';
 import { YARD_BUILDINGS, YARD_NAMES, YARD_TILES, openYardTiles, yardBonus, yardTileLevel } from './yard';
 import { MARKS, MARK_TEXT, markRecipeId, modifiersFor, rankCost } from './marks';
@@ -993,13 +996,19 @@ function habitatCards(state: Save): string {
       ? falloffTag('Foraging', skillLevel(state, 'Foraging'), pace.level, state.xp.Foraging ?? 0, state.mastery[habitatMasteryId(habitat.id)] ?? 0) +
         restTag(state, 'Foraging', habitat.id)
       : '';
+    const knows = habitat.id === 'meadow' && quirkActive(state.mastery, habitatMasteryId(habitat.id));
     const entries = habitat.entries
       .map((entry) => {
         const node = NODE_BY_ID[entry.nodeId];
         const ready = forageEntryReady(state, entry.nodeId);
         const reached = skillLevel(state, 'Foraging') >= node.level;
         let status = '';
-        if (ready) status = `<b class="odds">${oddsText(entry.weight, total)}</b>`;
+        const live = table.find((row) => row.nodeId === entry.nodeId);
+        const favoured = favouredEntry(state, habitat.id) === entry.nodeId;
+        const favour = ready && knows
+          ? `<button type="button" class="tag${favoured ? ' on' : ''}" data-favour="${habitat.id}:${entry.nodeId}">${favoured ? 'Favoured' : 'Favour'}</button>`
+          : '';
+        if (ready) status = `${favour}<b class="odds">${oddsText(live?.weight ?? entry.weight, total)}</b>`;
         else if (!reached || node.cost <= 0) status = `<span class="tag">${lock} Lv ${node.level}</span>`;
         else status = `<button type="button" class="tag btn" data-buy-node="${node.id}"${buyOff(state.coins + 1e-9 >= node.cost)}>Buy ${fmt(node.cost)}</button>`;
         return `<div class="drop ${ready ? '' : 'dim'}"><span>${esc(itemName(node.id))}</span>${status}</div>`;
@@ -1194,9 +1203,9 @@ function ladderHtml(state: Save, view: View): string {
 }
 
 function foodPanel(state: Save): string {
-  const foods = Object.keys(state.bank).filter((id) => isFood(id) && (state.bank[id] ?? 0) > 0);
+  const foods = Object.keys(state.bank).filter((id) => canEat(state, id) && (state.bank[id] ?? 0) > 0);
   const food = state.foodSlot && (state.bank[state.foodSlot] ?? 0) > 0
-    ? `<div class="slot">${icon('food', 32)}<div><b>${esc(itemName(state.foodSlot))}</b><small>×${bankCount(state.bank[state.foodSlot] ?? 0)}${ITEMS[state.foodSlot].heal != null ? ` · heal ${ITEMS[state.foodSlot].heal}` : ''}</small></div></div>`
+    ? `<div class="slot">${icon('food', 32)}<div><b>${esc(itemName(state.foodSlot))}</b><small>×${bankCount(state.bank[state.foodSlot] ?? 0)}${foodHeal(state.foodSlot) > 0 ? ` · heal ${foodHeal(state.foodSlot)}` : ''}</small></div></div>`
     : `<div class="slot"><div><b>No food slotted</b><small>Pick a cooked food below</small></div></div>`;
   const foodList = foods
     .map((id) => `<button type="button" class="tag ${state.foodSlot === id ? 'on' : ''}" data-food="${id}">${esc(itemName(id))} ×${bankCount(state.bank[id] ?? 0)}</button>`)

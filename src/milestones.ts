@@ -17,6 +17,7 @@ import {
   type SkillId,
 } from './content';
 import type { Save } from './engine';
+import { QUIRK_BY_TRACK } from './quirks';
 import { habitatPace, overclockState, skillLevel } from './engine';
 import {
   ENEMY_MASTERY_XP,
@@ -328,9 +329,21 @@ export function trackSeconds(id: string): number {
   return NODE_BY_ID[id]?.seconds ?? RECIPE_BY_ID[id]?.seconds ?? 0;
 }
 
+/** The track's quirk as one sheet row, or nothing. */
+function quirkLine(mastery: Record<string, number>, id: string, unit: (left: number) => string): { label: string; detail: string }[] {
+  const quirk = QUIRK_BY_TRACK[id];
+  if (!quirk) return [];
+  const left = Math.max(0, masteryThreshold(quirk.level) - (mastery[id] ?? 0));
+  return [{ label: `Quirk at mastery ${quirk.level} · ${quirk.name}: ${quirk.text}`, detail: left <= 0 ? 'Active' : unit(left) }];
+}
+
 export function masterySheetLines(state: Save, id: string): { label: string; detail: string }[] {
   const mxp = state.mastery[id] ?? 0;
   const level = masteryLevel(mxp);
+  return [...ladderLines(state, id, mxp, level), ...quirkLine(state.mastery, id, (left) => `${fmt(left)} MXP to go`)];
+}
+
+function ladderLines(state: Save, id: string, mxp: number, level: number): { label: string; detail: string }[] {
   return PERK_LEVELS.map((perk) => {
     const reached = level >= perk;
     const remaining = Math.max(0, masteryThreshold(perk) - mxp);
@@ -355,6 +368,7 @@ export function combatSheetLines(state: Save, enemyId: string): { label: string;
       detail: kills >= need ? 'Reached' : `${fmt(need - kills)} kills to go`,
     };
   });
+  lines.push(...quirkLine(state.enemyMastery, enemyId, (left) => `${fmt(Math.ceil(left / ENEMY_MASTERY_XP))} kills to go`));
   // The gate out of this enemy's area: one kill of its boss opens the next one.
   const index = AREA_DEFS.findIndex((area) => area.name === ENEMY_BY_ID[enemyId]?.area);
   const next = AREA_DEFS[index + 1];
