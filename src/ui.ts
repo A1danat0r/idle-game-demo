@@ -3,15 +3,12 @@ import {
   arrowToUse,
   gearLocked,
   isBow,
-  AREAS,
-  TEASER_AREA,
-  TEASER_COPY,
-  MEADOW_LADDER,
-  WOODLAND_LADDER,
+  AREA_DEFS,
+  areaDef,
+  areaGate,
+  areaOpen,
   RUNG_KILLS,
   enemyUnlocked,
-  teaserOpen,
-  woodlandOpen,
   COMBAT_STYLES,
   SKILL_GROUPS,
   ENEMIES,
@@ -129,7 +126,7 @@ export interface View {
   skill: SkillId | null;
   filter: Filter;
   selected: string | null;
-  area: (typeof AREAS)[number] | typeof TEASER_AREA;
+  area: string;
   style: CombatStyle | null;
   message: string;
   /** Second tap of Reset account. Not saved. */
@@ -158,7 +155,7 @@ export interface View {
   placeId?: string | null;
 }
 
-export type CombatScreen = 'areas' | 'ladder' | 'fight' | 'teaser';
+export type CombatScreen = 'areas' | 'ladder' | 'fight';
 
 /** First open this session: a running or paused fight, otherwise Areas. */
 export function combatScreenFor(state: Save, view: View): CombatScreen {
@@ -168,7 +165,7 @@ export function combatScreenFor(state: Save, view: View): CombatScreen {
 
 /** Header back: Fight → that area's ladder, and every other combat screen → Areas. */
 export function combatBackScreen(view: View): CombatScreen {
-  if (view.combatScreen === 'fight') return view.area === TEASER_AREA ? 'teaser' : 'ladder';
+  if (view.combatScreen === 'fight') return 'ladder';
   return 'areas';
 }
 
@@ -368,7 +365,7 @@ export function activityIcon(state: Save): IconName {
 export interface ActivityDestination {
   tab: 'skill' | 'combat';
   skill: SkillId;
-  area?: (typeof AREAS)[number];
+  area?: string;
   selected?: string;
 }
 
@@ -1100,9 +1097,7 @@ function needLine(itemId: string): string {
 }
 
 function ladderIds(area: View['area']): readonly string[] {
-  if (area === 'Meadow verge') return MEADOW_LADDER;
-  if (area === 'Woodland edge') return WOODLAND_LADDER;
-  return [];
+  return areaDef(area)?.ladder ?? [];
 }
 
 function levelSpan(area: View['area']): string {
@@ -1116,10 +1111,10 @@ function fightingEnemy(state: Save) {
   return ENEMY_BY_ID[state.activity.enemyId] ?? null;
 }
 
-function areaProgress(state: Save, area: 'Meadow verge' | 'Woodland edge'): string[] {
+function areaProgress(state: Save, area: string): string[] {
   const ids = ladderIds(area);
   const kills = state.enemyKills;
-  if (area === 'Woodland edge' && !woodlandOpen(kills)) return ['Kill the Thorn beetle to open Woodland edge.'];
+  if (!areaOpen(kills, area)) return [`Kill the ${areaGate(area)?.name} to open ${area}.`];
   const open = ids.filter((id) => enemyUnlocked(kills, id)).length;
   const boss = ENEMY_BY_ID[ids[ids.length - 1]];
   const beaten = (kills[boss.id] ?? 0) >= 1;
@@ -1157,23 +1152,22 @@ function combatHead(back: string, heading: string, extra = ''): string {
 
 function areasHtml(state: Save): string {
   const fight = fightingEnemy(state);
-  const woodLocked = !woodlandOpen(state.enemyKills);
-  const cards = (['Meadow verge', 'Woodland edge'] as const).map((area) => {
+  const cards = AREA_DEFS.map(({ name: area }) => {
     const lines = areaProgress(state, area).map((line) => `<small>${esc(line)}</small>`).join('');
     const badge = fight && fight.area === area ? `<small>In fight: ${esc(fight.name)}</small>` : '';
-    const lock = area === 'Woodland edge' && woodLocked ? ` ${lockBadge()}` : '';
+    const lock = areaOpen(state.enemyKills, area) ? '' : ` ${lockBadge()}`;
     return `<button type="button" class="row areacard" data-open-area="${area}"><div class="grow"><b>${esc(area)}${lock}</b><small>${levelSpan(area)}</small>${lines}${badge}</div></button>`;
   }).join('');
-  const opened = teaserOpen(state.enemyKills);
-  const teaserName = `<b>??? ${lockBadge()}</b>`;
-  const teaser = opened
-    ? `<button type="button" class="row areacard" data-open-area="${TEASER_AREA}"><div class="grow">${teaserName}<small>??? — coming later</small></div></button>`
-    : `<div class="row locked"><div class="grow">${teaserName}<small>${esc(TEASER_COPY)}</small></div></div>`;
-  return `${title('Areas')}${cards}${teaser}`;
+  return `${title('Areas')}${cards}`;
+}
+
+/** The open area, or the first one when the view names something that is not an area. */
+function viewArea(view: View): string {
+  return areaDef(view.area) ? view.area : AREA_DEFS[0].name;
 }
 
 function ladderHtml(state: Save, view: View): string {
-  const area = view.area === 'Woodland edge' ? 'Woodland edge' : 'Meadow verge';
+  const area = viewArea(view);
   const ids = ladderIds(area);
   const style = combatStyleChoice(state, view);
   const fight = fightingEnemy(state);
@@ -1210,13 +1204,6 @@ function foodPanel(state: Save): string {
   return `<div class="panel"><h3>Food</h3>${food}<p class="note">Eats at or below half HP, from this stack only.</p><div class="devgrid">${foodList}</div></div>`;
 }
 
-function teaserHtml(state: Save): string {
-  const copy = teaserOpen(state.enemyKills) ? '??? — coming later' : TEASER_COPY;
-  return `${combatHead('Areas', '???')}
-    <div class="panel"><p class="note">${esc(copy)}</p><div class="fightrow">${fightButton(null, false)}</div>${loadoutLine(state)}</div>
-    ${foodPanel(state)}`;
-}
-
 function loadoutLine(state: Save): string {
   const weapon = state.equipped.weapon;
   let text = 'No weapon';
@@ -1236,7 +1223,7 @@ function loadoutLine(state: Save): string {
 }
 
 function fightScreen(state: Save, view: View): string {
-  const area = view.area === 'Woodland edge' ? 'Woodland edge' : 'Meadow verge';
+  const area = viewArea(view);
   const enemies = ladderIds(area).map((id) => ENEMY_BY_ID[id]);
   const selected =
     enemies.find((enemy) => enemy.id === view.selected) ??
@@ -1279,7 +1266,6 @@ function combatHtml(state: Save, view: View): string {
   }
   const screen = combatScreenFor(state, view);
   if (screen === 'areas') return areasHtml(state);
-  if (screen === 'teaser' || view.area === TEASER_AREA) return teaserHtml(state);
   if (screen === 'ladder') return ladderHtml(state, view);
   return fightScreen(state, view);
 }

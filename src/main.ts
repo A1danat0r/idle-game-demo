@@ -1,6 +1,6 @@
 import './style.css';
 import { hitRateReport, killCycleReport, meadowHour, samplePoacher, survivabilityReport } from './checks';
-import { ITEMS, SKILL_IDS, TEASER_AREA, ENEMY_BY_ID, countedName, teaserOpen, type CombatStyle, type EquipSlot, type SkillId, isCombatStyle } from './content';
+import { ITEMS, SKILL_IDS, ENEMY_BY_ID, areaDef, countedName, type CombatStyle, type EquipSlot, type SkillId, isCombatStyle } from './content';
 import {
   advanceOpenTab,
   buyNode,
@@ -476,12 +476,7 @@ app.addEventListener('click', (event) => {
     view.combatScreen = 'fight';
   }
   if (target.dataset.style && isCombatStyle(target.dataset.style as SkillId)) view.style = target.dataset.style as CombatStyle;
-  if (target.dataset.openArea === TEASER_AREA) {
-    if (teaserOpen(state.enemyKills)) {
-      view.area = TEASER_AREA;
-      view.combatScreen = 'teaser';
-    }
-  } else if (target.dataset.openArea === 'Meadow verge' || target.dataset.openArea === 'Woodland edge') {
+  if (target.dataset.openArea && areaDef(target.dataset.openArea)) {
     view.area = target.dataset.openArea;
     view.combatScreen = 'ladder';
   }

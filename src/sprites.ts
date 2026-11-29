@@ -241,7 +241,7 @@ function sprite(rows: string[]): PixelSprite {
 }
 
 /** Draw a grid as hard-edged pixels. The requested width snaps to a whole number of pixels. */
-function renderSprite(id: string, rows: PixelSprite, requested: number): string {
+function renderSprite(id: string, rows: PixelSprite, requested: number, hue = 0): string {
   const cols = rows[0]?.length ?? 1;
   const scale = Math.max(1, Math.round(requested / cols));
   const rects: string[] = [];
@@ -254,11 +254,42 @@ function renderSprite(id: string, rows: PixelSprite, requested: number): string 
   });
   const width = cols * scale;
   const height = rows.length * scale;
-  return `<svg class="pixel" data-art="${id}" width="${width}" height="${height}" viewBox="0 0 ${cols} ${rows.length}" shape-rendering="crispEdges" style="image-rendering:pixelated" aria-hidden="true">${rects.join('')}</svg>`;
+  return `<svg class="pixel" data-art="${id}" width="${width}" height="${height}" viewBox="0 0 ${cols} ${rows.length}" shape-rendering="crispEdges" style="image-rendering:pixelated${hue ? `;filter:hue-rotate(${hue}deg)` : ''}" aria-hidden="true">${rects.join('')}</svg>`;
 }
 
 /** The picture for an enemy. An unknown id still draws, using the hare grid, so the screen cannot go blank. */
+/**
+ * Stand-ins for the four later areas: an earlier silhouette with its colours turned by this many degrees.
+ * Nothing has been drawn for these enemies yet. Give one its own grid in ENEMY_SPRITES and drop its row here.
+ */
+export const ENEMY_LOOKS: Record<string, readonly [base: string, hue: number]> = {
+  'quarry.lizard': ['meadow.rat', 90],
+  'quarry.toad': ['wood.grub', 120],
+  'quarry.shellback': ['wood.tortoise', 200],
+  'quarry.leech': ['meadow.moss', 280],
+  'quarry.ram': ['meadow.ram', 200],
+  'quarry.stalker': ['wood.fox', 240],
+  'quarry.serpent': ['wood.grub', 280],
+  'under.bat': ['wood.jay', 260],
+  'under.crawler': ['meadow.beetle', 180],
+  'under.miner': ['wood.poacher', 200],
+  'under.golem': ['wood.tortoise', 40],
+  'under.warden': ['wood.poacher', 300],
+  'moor.grouse': ['wood.jay', 60],
+  'moor.wolf': ['wood.fox', 180],
+  'moor.wight': ['wood.poacher', 120],
+  'moor.stag': ['meadow.ram', 60],
+  'moor.giant': ['wood.boar', 120],
+  'hollow.moth': ['wood.jay', 330],
+  'hollow.hound': ['wood.fox', 330],
+  'hollow.imp': ['meadow.hare', 330],
+  'hollow.drake': ['wood.boar', 330],
+  'hollow.guardian': ['wood.poacher', 30],
+};
+
 export function enemyFigure(id: string, w = 84): string {
+  const look = ENEMY_LOOKS[id];
+  if (look && !ENEMY_SPRITES[id]) return renderSprite(id, ENEMY_SPRITES[look[0]], w, look[1]);
   return renderSprite(id, ENEMY_SPRITES[id] ?? ENEMY_SPRITES['meadow.hare'], w);
 }
 

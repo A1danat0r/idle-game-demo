@@ -11,8 +11,9 @@ import {
   habitatMasteryId,
   itemName,
   levelCapFor,
-  teaserOpen,
-  woodlandOpen,
+  areaGate,
+  areaOpen,
+  AREA_DEFS,
   type SkillId,
 } from './content';
 import type { Save } from './engine';
@@ -354,13 +355,15 @@ export function combatSheetLines(state: Save, enemyId: string): { label: string;
       detail: kills >= need ? 'Reached' : `${fmt(need - kills)} kills to go`,
     };
   });
-  lines.push({
-    label: 'First Thorn beetle kill opens Woodland edge',
-    detail: woodlandOpen(state.enemyKills) ? 'Reached' : 'Locked',
-  });
-  lines.push({
-    label: 'Kill the Hedge poacher to open ??? (coming later)',
-    detail: teaserOpen(state.enemyKills) ? 'Reached' : 'Locked',
-  });
+  // The gate out of this enemy's area: one kill of its boss opens the next one.
+  const index = AREA_DEFS.findIndex((area) => area.name === ENEMY_BY_ID[enemyId]?.area);
+  const next = AREA_DEFS[index + 1];
+  const gate = next ? areaGate(next.name) : null;
+  if (next && gate) {
+    lines.push({
+      label: `First ${gate.name} kill opens ${next.name}`,
+      detail: areaOpen(state.enemyKills, next.name) ? 'Reached' : 'Locked',
+    });
+  }
   return lines;
 }

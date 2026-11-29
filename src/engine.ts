@@ -8,7 +8,7 @@ import {
   type EnemyDef,
   type EquipSlot,
   type EquippedSlots,
-  HITPOINTS_XP_PER_KILL,
+  HITPOINTS_XP_SHARE,
   ITEMS,
   KILL_PAUSE_MS,
   NODE_BY_ID,
@@ -1367,8 +1367,9 @@ function playerAttack(state: Save, sink: Sink | undefined, opts: SimOptions): vo
   combat.hitsLanded += 1;
   const rolled = variedDamage(playerBaseDamage(combat.enemyMaxHp, hits), nextUnit(state));
   const removed = Math.min(rolled, combat.enemyHp);
-  const styleXp = (STYLE_XP_PER_KILL * removed) / combat.enemyMaxHp;
-  const hpXp = (HITPOINTS_XP_PER_KILL * removed) / combat.enemyMaxHp;
+  const killXp = ENEMY_BY_ID[activity.enemyId]?.xp ?? STYLE_XP_PER_KILL;
+  const styleXp = (killXp * removed) / combat.enemyMaxHp;
+  const hpXp = (killXp * HITPOINTS_XP_SHARE * removed) / combat.enemyMaxHp;
   const styleBefore = skillLevel(state, activity.style);
   const hpBefore = state.owned.includes('Hitpoints') ? skillLevel(state, 'Hitpoints') : 0;
   addXp(state, activity.style, styleXp);

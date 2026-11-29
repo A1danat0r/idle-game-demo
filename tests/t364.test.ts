@@ -111,9 +111,10 @@ describe('arrows and level 31–40 gear', () => {
     expect(equip(state, 'gear.shield.bronze')).toBe(true);
     expect(equip(state, 'gear.melee.steel_spear')).toBe(true);
     expect(state.equipped.shield).toBeNull();
-    expect(gearLocked('gear.shield.serpent_targe')).toBe(true);
-    expect(equip(state, 'gear.shield.serpent_targe')).toBe(false);
-    expect(equip(state, 'gear.armour.serpent_jerkin')).toBe(false);
-    expect(equip(state, 'gear.melee.horn_hafted_mace')).toBe(false);
+    // These were locked until Quarry approaches had enemies to drop their materials.
+    expect(gearLocked('gear.shield.serpent_targe')).toBe(false);
+    expect(equip(state, 'gear.armour.serpent_jerkin')).toBe(true);
+    expect(equip(state, 'gear.melee.horn_hafted_mace')).toBe(true);
+    expect(equip(state, 'gear.shield.serpent_targe')).toBe(true);
   });
 });

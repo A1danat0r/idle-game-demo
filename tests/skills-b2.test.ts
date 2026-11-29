@@ -38,7 +38,8 @@ describe('B2 production, farming, and combat styles', () => {
     expect(nodes).toHaveLength(18);
     expect(recipes).toHaveLength(132);
     expect(nodes.length + recipes.length).toBe(150);
-    expect(ENEMIES).toHaveLength(11);
+    expect(ENEMIES.filter((enemy) => enemy.level <= 14)).toHaveLength(11);
+    expect(ENEMIES).toHaveLength(33);
   });
 
   it('grows a crop beside another activity and caps offline growth at 8h', () => {

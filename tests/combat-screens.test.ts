@@ -46,7 +46,6 @@ describe('combat screens', () => {
     const running = state.activity;
     expect(combatBackScreen(view('fight'))).toBe('ladder');
     expect(combatBackScreen(view('ladder'))).toBe('areas');
-    expect(combatBackScreen(view('teaser', '???'))).toBe('areas');
     const ladder = mainHtml(state, view('ladder'), 0);
     expect(ladder).toContain('In fight');
     expect(ladder).toContain('data-combat-back');
@@ -181,44 +180,38 @@ describe('combat screens', () => {
     expect(fox).not.toContain('Kill the Thorn beetle');
     expect(open).toContain('Kill 12 forest foxes to unlock (0/12)');
     const openAreas = mainHtml(locked, view('areas'), 0);
-    const wood = openAreas.slice(openAreas.indexOf('Woodland edge'), openAreas.indexOf('???'));
+    const wood = openAreas.slice(openAreas.indexOf('Woodland edge'), openAreas.indexOf('data-open-area="Quarry approaches"'));
     expect(wood).not.toContain('aria-label="Locked"');
   });
 
-  it('keeps ??? on Areas until the poacher kill, then opens an empty teaser', () => {
+  it('keeps Quarry approaches locked on Areas until the poacher kill, then opens its ladder', () => {
     const state = fighter();
     const before = mainHtml(state, view('areas'), 0);
-    expect(before).toContain('Kill the Hedge poacher to open ??? (coming later)');
-    expect(before).toContain('aria-label="Locked"');
-    expect(before).not.toContain('[lock]');
-    expect(before).not.toContain('data-open-area="???"');
-    startCombat(state, 'wood.poacher', 'Strength');
-    expect(startCombat(state, 'wood.poacher', 'Strength')).toBe(false);
-    expect(mainHtml(state, view('areas'), 0)).not.toContain('data-open-area="???"');
+    for (const area of ['Meadow verge', 'Woodland edge', 'Quarry approaches', 'Quarry Undercroft', 'High moor', 'Ember hollow']) {
+      expect(before).toContain(`data-open-area="${area}"`);
+    }
+    expect(before).toContain('Kill the Hedge poacher to open Quarry approaches.');
+    expect(before).toContain('Kill the Peat giant to open Ember hollow.');
+    expect(before).not.toContain('???');
+    expect(startCombat(state, 'quarry.lizard', 'Strength')).toBe(false);
+    const closed = mainHtml(state, view('ladder', 'Quarry approaches', 'quarry.lizard'), 0);
+    expect(closed.match(/data-fight="[^"]+" disabled/g)?.length).toBe(7);
 
     state.enemyKills['wood.poacher'] = 1;
     const after = mainHtml(state, view('areas'), 0);
-    expect(after).toContain('??? — coming later');
-    expect(after).toContain('data-open-area="???"');
-    expect(after).toContain('aria-label="Locked"');
-    expect(after).not.toContain('[lock]');
-    const teaser = mainHtml(state, view('teaser', '???'), 0);
-    expect(teaser).toContain('disabled>Fight</button>');
-    expect(teaser).not.toContain('data-enemy');
-    expect(teaser).not.toContain('data-fight');
-    expect(teaser).toContain('data-loadout');
-    expect(teaser).toContain('Food');
-    expect(teaser).not.toContain('data-stop');
-    startCombat(state, 'meadow.hare', 'Strength');
-    const during = mainHtml(state, view('teaser', '???'), 0);
-    expect(during).not.toContain('data-stop');
-    expect(during).not.toContain('data-milestone-open');
-    expect(during).not.toContain('data-enemy');
-    expect(during).not.toContain('Style:');
-    expect(during).toContain('‹ Areas');
-    expect(during).toContain('??? — coming later');
-    expect(during).toContain('disabled>Fight</button>');
-    expect(state.activity).toMatchObject({ enemyId: 'meadow.hare', style: 'Strength' });
+    expect(after).not.toContain('Kill the Hedge poacher');
+    expect(after).toContain('Kill the Quarry serpent to open Quarry Undercroft.');
+    const ladder = mainHtml(state, view('ladder', 'Quarry approaches', 'quarry.lizard'), 0);
+    expect(ladder).toContain('Lv 16–30');
+    expect(ladder).toContain('data-fight="quarry.lizard"');
+    expect(ladder).not.toContain('data-fight="quarry.lizard" disabled');
+    expect(ladder).toContain('Kill 12 scree lizards to unlock (0/12)');
+    expect(ladder).toContain('BOSS');
+    expect(startCombat(state, 'quarry.lizard', 'Strength')).toBe(true);
+    const fight = mainHtml(state, view('fight', 'Quarry approaches', 'quarry.lizard'), 0);
+    expect(fight).toContain('Scree lizard');
+    expect(fight).toContain('data-art="quarry.lizard"');
+    expect(fight).toContain('data-stop');
   });
 
   it('previews a locked row at full HP without a fight, and does not switch a running one', () => {
