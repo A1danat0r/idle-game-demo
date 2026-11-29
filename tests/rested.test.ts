@@ -81,6 +81,17 @@ describe('rested XP', () => {
     expect(restedMs(rested, 'Woodcutting')).toBeCloseTo(10 * 60_000 - actionDurationMs(rested, MAPLE), 6);
   });
 
+  it('does not double the first node ever worked in a skill', () => {
+    const state = woodcutter();
+    creditOffline(state, HOUR);
+    expect(restedMs(state, 'Woodcutting')).toBeGreaterThan(0);
+    expect(restedFor(state, 'Woodcutting', PINE)).toBe(false);
+    startGather(state, PINE);
+    const held = restedMs(state, 'Woodcutting');
+    oneOnlineAction(state);
+    expect(restedMs(state, 'Woodcutting')).toBe(held);
+  });
+
   it('gives nothing extra when the same node is restarted', () => {
     const state = woodcutter();
     startGather(state, MAPLE);
@@ -122,7 +133,7 @@ describe('rested XP', () => {
     startGather(state, PINE);
     state.rest!.pool.Woodcutting = 1_234;
     const loaded = deserialize(serialize(state))!;
-    expect(loaded.rest).toEqual({ pool: { Woodcutting: 1_234 }, last: { Woodcutting: PINE }, eligible: PINE });
+    expect(loaded.rest).toEqual({ pool: { Woodcutting: 1_234 }, last: { Woodcutting: PINE }, eligible: null });
 
     const raw = JSON.parse(serialize(state));
     raw.rest = { pool: { Woodcutting: 'lots' }, last: 7 };

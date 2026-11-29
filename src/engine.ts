@@ -598,12 +598,16 @@ function restTrack(activity: Activity | null): { skill: SkillId; id: string } | 
   return null;
 }
 
-/** Remember the node just started. It spends rest only if it differs from the last one worked in that skill. */
+/**
+ * Remember the node just started. It spends rest only when the skill has a last node and this one differs.
+ * The first node ever worked in a skill is not a switch, so a new game does not double its first actions.
+ */
 function noteRestStart(state: Save): void {
   const track = restTrack(state.activity);
   if (!track) return;
   const rest = restOf(state);
-  rest.eligible = rest.last[track.skill] !== track.id ? track.id : null;
+  const last = rest.last[track.skill];
+  rest.eligible = last != null && last !== track.id ? track.id : null;
   rest.last[track.skill] = track.id;
 }
 
@@ -629,7 +633,8 @@ export function restedFor(state: Save, skill: SkillId, id: string): boolean {
   const rest = state.rest;
   const running = restTrack(state.activity);
   if (running && running.id === id) return rest?.eligible === id;
-  return rest?.last[skill] !== id;
+  const last = rest?.last[skill];
+  return last != null && last !== id;
 }
 
 /** Online only: 2 when this action spends rest, then the pool loses the action's duration. */
